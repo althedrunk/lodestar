@@ -161,6 +161,7 @@ class Graph(private val app: Application) {
             command.startsWith("library:") -> libraryTab.value = command.substringAfter(":")
             command.startsWith("vis:") -> store.setVisualiser(command.substringAfter(":"))
             command == "auto" -> scope.launch { com.aldarbs.lodestar.playback.CarCheck.run(app) }
+            command == "play:stars" -> player.playTracks(library.state.value.tracks.filter { it.ready })
             command.startsWith("mobile:") -> {
                 store.downloadOnMobile = command == "mobile:on"
                 downloads.schedule(replace = true)

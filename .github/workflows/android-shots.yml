@@ -6,6 +6,12 @@ name: Android screenshots
 
 on:
   workflow_dispatch:
+    inputs:
+      script:
+        description: "shots.sh for every screen, or upnext.sh for the quick Up next check"
+        default: shots.sh
+        type: choice
+        options: [shots.sh, upnext.sh]
 
 jobs:
   shots:
@@ -49,12 +55,14 @@ jobs:
           ram-size: 4096M
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash android/tools/shots/shots.sh
+          script: bash android/tools/shots/${{ inputs.script || 'shots.sh' }}
 
       - name: Require the swipe in motion frame
+        if: ${{ (inputs.script || 'shots.sh') == 'shots.sh' }}
         run: test -s android/out/shots/03b-dragging-to-search.png
 
       - name: Require Android Auto to browse and play
+        if: ${{ (inputs.script || 'shots.sh') == 'shots.sh' }}
         run: |
           cat android/out/shots/auto.txt
           grep -q "album songs" android/out/shots/auto.txt

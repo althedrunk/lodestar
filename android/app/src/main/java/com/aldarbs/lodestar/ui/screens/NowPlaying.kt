@@ -48,6 +48,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
+import com.aldarbs.lodestar.BuildConfig
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,16 +106,39 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
     var gestureJob by remember { mutableStateOf<Job?>(null) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    // Up next, held still after you tap a song in it: the songs above stay (dimmed) and the
-    // one you tapped lights up where it is, instead of the list jumping. It lets go as soon as
-    // the queue changes in any other way (shuffle, a new album).
+    // Up next starts with the song playing now, highlighted. Tapping a song further down holds
+    // the list still: the songs above stay (dimmed) and the one you tapped lights up where it
+    // is, instead of the list jumping. The player only lists the next 50 songs, so new ones
+    // arriving at the end are fine; the hold lets go when the queue changes some other way
+    // (shuffle, a new album).
     var held by remember { mutableStateOf<List<Track>?>(null) }
-    val rows = held?.let { h ->
+    val heldRows = held?.let { h ->
         val at = h.indexOfFirst { it.id == track.id }
-        if (at >= 0 && h.drop(at + 1).map { it.id } == ui.upNext.map { it.id }) h else null
-    } ?: ui.upNext
-    if (held != null && rows !== held) SideEffect { held = null }
+        val rest = h.drop(at + 1)
+        val n = minOf(rest.size, ui.upNext.size)
+        if (at >= 0 && rest.take(n).map { it.id } == ui.upNext.take(n).map { it.id }) h.take(at + 1) + ui.upNext else null
+    }
+    if (held != null && heldRows == null) SideEffect { held = null }
+    val rows = heldRows ?: if (ui.upNext.isEmpty()) emptyList() else listOf(track) + ui.upNext
     val playingAt = rows.indexOfFirst { it.id == track.id }
+    // Where the tapped song sat on screen. If anything above it changes height (a longer title
+    // at the top), the list is put back so the song stays under your finger.
+    var anchor by remember { mutableStateOf<Pair<Any, Int>?>(null) }
+    LaunchedEffect(track.id) {
+        val (key, offset) = anchor ?: return@LaunchedEffect
+        anchor = null
+        withFrameNanos { }
+        val now = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return@LaunchedEffect
+        if (now.offset != offset) list.scrollBy((now.offset - offset).toFloat())
+    }
+    // Debug builds only: where each Up next row sits, for the emulator check (tools/shots/upnext.sh).
+    val playingId by rememberUpdatedState(track.id)
+    if (BuildConfig.DEBUG) LaunchedEffect(Unit) {
+        snapshotFlow {
+            "now=$playingId " + list.layoutInfo.visibleItemsInfo.filter { (it.key as? String)?.startsWith("next") == true }
+                .joinToString(" ") { "${it.key}|${it.offset}|${it.size}" }
+        }.collect { android.util.Log.d("LodestarUpNext", it) }
+    }
     val style by graph.store.visualiser.collectAsStateWithLifecycle()
     val spectrum = rememberSpectrum(graph.player.levels, active = style != "off")
 
@@ -278,7 +305,8 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp))
                     .background(if (playing) c.accent.copy(alpha = 0.12f) else Color.Transparent)
                     .clickable(enabled = !playing) {
-                        if (held == null) held = listOf(track) + ui.upNext
+                        anchor = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "next" + t.id }?.let { it.key to it.offset }
+                        if (held == null) held = rows
                         graph.player.jumpTo(t.id)
                     }
                     .padding(horizontal = 16.dp, vertical = 8.dp)
