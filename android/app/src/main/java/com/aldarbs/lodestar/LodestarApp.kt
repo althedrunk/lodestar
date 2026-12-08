@@ -60,7 +60,7 @@ class Graph(private val app: Application) {
     val auth: StateFlow<Auth> = _auth.asStateFlow()
 
     val api = Api(http, store) { scope.launch { signedOut() } }
-    val downloads = Downloads(app, store)
+    val downloads = Downloads(app, store, ::say)
     val plays = PlayLog(store)
     val library = Library(api, downloads, scope, ::say)
     val player = PlayerHub(app, api, http, downloads, plays, store.evenVolume, scope, ::say)

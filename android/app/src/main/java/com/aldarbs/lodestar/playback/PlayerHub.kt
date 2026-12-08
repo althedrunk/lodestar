@@ -185,7 +185,7 @@ class PlayerHub(
         .build()
 
     private fun songItems(tracks: List<Track>) = tracks.map { t ->
-        item(t, downloads.file(t.id)?.let { Uri.fromFile(it).toString() } ?: api.streamUrl(t.id))
+        item(t, downloads.playable(t.id) ?: api.streamUrl(t.id))
     }
 
     // Android Auto (and other controllers) choose songs through the media session, which sets

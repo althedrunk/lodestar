@@ -1,6 +1,8 @@
 package com.aldarbs.lodestar.ui.screens
 
 import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aldarbs.lodestar.Auth
 import com.aldarbs.lodestar.Graph
 import com.aldarbs.lodestar.data.Look
+import com.aldarbs.lodestar.data.Place
 import com.aldarbs.lodestar.data.Preferences
 import com.aldarbs.lodestar.ui.ACCENTS
 import com.aldarbs.lodestar.ui.AppUpdateCard
@@ -199,6 +202,35 @@ fun SettingsScreen(graph: Graph, activity: Activity) {
                     }
                 }
             }
+            Spacer(Modifier.height(18.dp))
+            val place by graph.downloads.place.collectAsStateWithLifecycle()
+            val moving by graph.downloads.moving.collectAsStateWithLifecycle()
+            val hasCard = remember(place) { graph.downloads.hasCard() } || place is Place.Card
+            val free = remember(place, dl.bytes, moving) { graph.downloads.freeSpace() }
+            val folder = (place as? Place.Folder)?.let { remember(it) { graph.downloads.folderName(it.uri) } }
+            val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+                if (uri != null) graph.downloads.choose(Place.Folder(uri))
+            }
+            Text("Save downloads to", style = Type.bodyStrong, color = c.ink, modifier = Modifier.padding(horizontal = 20.dp))
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Choice("Phone", place is Place.Phone, Modifier.weight(1f)) { if (place !is Place.Phone) graph.downloads.choose(Place.Phone) }
+                if (hasCard) Choice("SD card", place is Place.Card, Modifier.weight(1f)) { if (place !is Place.Card) graph.downloads.choose(Place.Card) }
+                Choice("Folder", place is Place.Folder, Modifier.weight(1f)) {
+                    runCatching { pickFolder.launch((place as? Place.Folder)?.uri) }
+                        .onFailure { graph.say("This phone can't open a folder picker") }
+                }
+            }
+            val freeText = free?.let { ", ${sizeText(it)} free" } ?: ""
+            Text(
+                moving?.let { "Moving your downloads, ${it.done} of ${plural(it.total, "song")}" } ?: when (place) {
+                    Place.Phone -> "Lodestar's own space on this phone$freeText. Only Lodestar can see these songs, and they're removed if you uninstall the app."
+                    Place.Card -> "Lodestar's own space on your memory card$freeText. Only Lodestar can see these songs, and they're removed if you uninstall the app."
+                    is Place.Folder -> "${folder ?: "Your folder"}. Other apps can see these songs too. Lodestar still looks after them, so unstarring a song removes it. Tap Folder to pick a different one."
+                },
+                style = Type.small, color = if (moving != null) c.accent else c.muted,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp),
+            )
             Text(
                 "Downloads are the same files you stream, at full quality, so a lossless album takes about 300 MB.",
                 style = Type.small, color = c.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),

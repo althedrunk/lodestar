@@ -1,16 +1,29 @@
 // Songs kept on this phone, so they play with no signal. You pick them (an album, or one song);
 // DownloadWorker fetches them one at a time, in the background, as the original files from
-// the server. What's saved and what's still to fetch is kept in downloads/index.json beside
-// the files, so it survives the app closing. Covers are saved too, for when you're offline.
+// the server. What's saved and what's still to fetch is kept in downloads/index.json, so it
+// survives the app closing. Covers are saved too, for when you're offline.
+// The songs themselves go where you choose in Settings: the app's own space on the phone, a
+// memory card, or any folder you pick (through Android's folder picker, so other apps can see
+// them). Each saved song remembers where it is, as a file path or a content:// address, so
+// changing the place just moves them across in the background.
 package com.aldarbs.lodestar.data
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Environment
+import android.provider.DocumentsContract
+import androidx.documentfile.provider.DocumentFile
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,8 +33,11 @@ import kotlinx.serialization.encodeToString
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
+import kotlin.concurrent.thread
 import kotlinx.serialization.decodeFromString
 
 @Serializable
@@ -110,29 +126,258 @@ object OfflineCovers {
     fun find(url: String?): File? = url?.takeIf { it.isNotBlank() }?.let { files[key(it)] }
 }
 
-class Downloads(private val context: Context, private val store: Store) {
+// Where downloaded songs go.
+sealed interface Place {
+    data object Phone : Place
+    data object Card : Place
+    data class Folder(val uri: Uri) : Place
+}
+
+// Moving saved songs to a new place: how many have gone across so far.
+data class Moving(val done: Int, val total: Int)
+
+class Downloads(private val context: Context, private val store: Store, private val say: (String) -> Unit) {
     private val root = File(context.filesDir, "downloads")
     private val songs = File(root, "songs")
+    private val parts = File(root, "parts")
     private val covers = File(root, "covers")
     private val indexFile = File(root, "index.json")
     private val lock = Any()
+    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _state = MutableStateFlow(DownloadState())
     val state: StateFlow<DownloadState> = _state.asStateFlow()
 
+    private val _place = MutableStateFlow(readPlace())
+    val place: StateFlow<Place> = _place.asStateFlow()
+    private val _moving = MutableStateFlow<Moving?>(null)
+    val moving: StateFlow<Moving?> = _moving.asStateFlow()
+    private val moveLock = Any()
+    @Volatile private var movingNow = false
+
     init {
         songs.mkdirs()
+        parts.mkdirs()
         covers.mkdirs()
+        // Half-fetched songs used to sit beside the finished ones; those just start again.
+        songs.listFiles()?.forEach { if (it.extension == "part") it.delete() }
         val index = runCatching { json.decodeFromString<Index>(indexFile.readText()) }.getOrNull() ?: Index()
         // A file can go missing (cleared storage); forget those so they can be fetched again.
-        val saved = index.saved.filter { File(it.file).exists() }
+        // A song on a memory card that's been taken out is kept, for when it goes back in.
+        val saved = index.saved.filter { here(it.file) != false }
         _state.value = DownloadState(
             saved = saved.associateBy { it.track.id },
             queue = index.queue,
             albums = index.albums.associateBy { it.id },
         )
         loadCovers()
+        // Songs in a folder you picked are checked in the background, as that's slower.
+        if (saved.any { isDocument(it.file) }) thread(isDaemon = true, name = "downloads-check") { checkFolderSongs() }
+        // Carry on with a move that was cut short when the app closed.
+        if (saved.any { !isInPlace(it.file) }) io.launch { moveAll() }
     }
+
+    // --- Where songs live -------------------------------------------------------------------
+
+    private fun readPlace(): Place = when (val p = store.downloadPlace) {
+        null, "phone" -> Place.Phone
+        "card" -> Place.Card
+        else -> Place.Folder(Uri.parse(p))
+    }
+
+    // The memory card's own space for Lodestar, when a card is in.
+    fun cardDir(): File? = context.getExternalFilesDirs(null).drop(1).filterNotNull().firstOrNull {
+        runCatching { Environment.isExternalStorageRemovable(it) && Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }
+            .getOrDefault(false)
+    }?.let { File(it, "songs") }
+
+    fun hasCard(): Boolean = cardDir() != null
+
+    // Free space where downloads go now, when Android can tell.
+    fun freeSpace(): Long? = when (_place.value) {
+        Place.Phone -> songs.usableSpace
+        Place.Card -> cardDir()?.let { it.mkdirs(); it.usableSpace }
+        is Place.Folder -> null
+    }
+
+    fun folderName(uri: Uri): String? = runCatching { DocumentFile.fromTreeUri(context, uri)?.name }.getOrNull()
+
+    private fun isDocument(location: String) = location.startsWith("content://")
+
+    // Whether a saved song's file is there: true, false, or null when we can't tell yet
+    // (a picked folder, or a memory card that's been taken out).
+    private fun here(location: String): Boolean? {
+        if (isDocument(location)) return null
+        val file = File(location)
+        if (file.exists()) return true
+        return if (file.parentFile?.exists() == true) false else null
+    }
+
+    private fun isInPlace(location: String): Boolean = when (val p = _place.value) {
+        Place.Phone -> location.startsWith(songs.absolutePath + "/")
+        Place.Card -> cardDir()?.let { location.startsWith(it.absolutePath + "/") } ?: true
+        is Place.Folder -> location.startsWith(p.uri.toString() + "/document/")
+    }
+
+    private fun treeOf(location: String): Uri? = runCatching {
+        val uri = Uri.parse(location)
+        DocumentsContract.buildTreeDocumentUri(uri.authority, DocumentsContract.getTreeDocumentId(uri))
+    }.getOrNull()
+
+    // Forgets songs that were deleted from a picked folder, but only when the folder itself can
+    // be reached, so a card that's out or a lost permission doesn't wipe the list.
+    private fun checkFolderSongs() {
+        val reachable = mutableMapOf<Uri, Boolean>()
+        val missing = _state.value.saved.values.filter { song ->
+            if (!isDocument(song.file)) return@filter false
+            val tree = treeOf(song.file) ?: return@filter false
+            val ok = reachable.getOrPut(tree) { runCatching { DocumentFile.fromTreeUri(context, tree)?.canRead() == true }.getOrDefault(false) }
+            ok && runCatching { DocumentFile.fromSingleUri(context, Uri.parse(song.file))?.exists() == false }.getOrDefault(false)
+        }.map { it.track.id }.toSet()
+        if (missing.isNotEmpty()) update { s -> s.copy(saved = s.saved - missing) }
+    }
+
+    private fun open(location: String): InputStream =
+        if (isDocument(location)) context.contentResolver.openInputStream(Uri.parse(location)) ?: throw IOException("Couldn't open the song")
+        else FileInputStream(location)
+
+    private fun delete(location: String) {
+        runCatching {
+            if (isDocument(location)) DocumentsContract.deleteDocument(context.contentResolver, Uri.parse(location))
+            else File(location).delete()
+        }
+    }
+
+    private fun extensionOf(location: String): String {
+        val name = if (isDocument(location)) runCatching { DocumentFile.fromSingleUri(context, Uri.parse(location))?.name }.getOrNull() else File(location).name
+        return name?.substringAfterLast('.', "")?.takeIf { it.isNotEmpty() && it.length <= 5 } ?: "audio"
+    }
+
+    // A readable name for songs in a folder you picked, as other apps will show it.
+    private fun niceName(track: Track): String =
+        "${track.artist} - ${track.title}".replace(Regex("""[\\/:*?"<>|\u0000-\u001f]"""), "_").trim().take(120).ifEmpty { "Song" }
+
+    private fun mimeOf(ext: String) = when (ext) {
+        "flac" -> "audio/flac"
+        "mp3" -> "audio/mpeg"
+        "m4a" -> "audio/mp4"
+        "ogg" -> "audio/ogg"
+        "wav" -> "audio/wav"
+        else -> "application/octet-stream"
+    }
+
+    // Puts a finished song where downloads go now, and says where it ended up. A file already
+    // on the phone (a finished download) is moved rather than copied when it can be.
+    private fun put(track: Track, ext: String, from: File?, open: () -> InputStream): String {
+        val name = track.id.replace(Regex("[^A-Za-z0-9]"), "_")
+        fun intoDir(dir: File): String {
+            if (!dir.mkdirs() && !dir.isDirectory) throw IOException("Couldn't reach the place downloads go")
+            val file = File(dir, "$name.$ext")
+            file.delete()
+            if (from != null && from.renameTo(file)) return file.absolutePath
+            val tmp = File(dir, "$name.tmp")
+            open().use { input -> FileOutputStream(tmp).use { input.copyTo(it, 64 * 1024) } }
+            if (!tmp.renameTo(file)) { tmp.delete(); throw IOException("Couldn't save the file") }
+            from?.delete()
+            return file.absolutePath
+        }
+        return when (val p = _place.value) {
+            Place.Phone -> intoDir(songs)
+            Place.Card -> intoDir(cardDir() ?: throw IOException("The memory card isn't in the phone"))
+            is Place.Folder -> {
+                val tree = runCatching { DocumentFile.fromTreeUri(context, p.uri) }.getOrNull()?.takeIf { it.canWrite() }
+                    ?: throw IOException("Lodestar can't reach your downloads folder. Choose it again in Settings.")
+                val doc = tree.createFile(mimeOf(ext), "${niceName(track)}.$ext") ?: throw IOException("Couldn't save the song in your folder")
+                try {
+                    val out = context.contentResolver.openOutputStream(doc.uri) ?: throw IOException("Couldn't save the song in your folder")
+                    out.use { o -> open().use { it.copyTo(o, 64 * 1024) } }
+                } catch (e: Exception) {
+                    doc.delete()
+                    throw e as? IOException ?: IOException("Couldn't save the song in your folder")
+                }
+                from?.delete()
+                doc.uri.toString()
+            }
+        }
+    }
+
+    // Changes where downloads go, and moves the songs already saved across to it.
+    fun choose(place: Place) {
+        if (place is Place.Folder) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    place.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+        }
+        store.downloadPlace = when (place) {
+            Place.Phone -> "phone"
+            Place.Card -> "card"
+            is Place.Folder -> place.uri.toString()
+        }
+        _place.value = place
+        io.launch { moveAll() }
+    }
+
+    // Moves saved songs that aren't where downloads go now, one at a time. A song that can't be
+    // moved stays where it was, and still plays from there.
+    private suspend fun moveAll() {
+        synchronized(moveLock) { if (movingNow) return; movingNow = true }
+        try {
+            while (true) {
+                val todo = _state.value.saved.values.filter { !isInPlace(it.file) }
+                if (todo.isEmpty()) break
+                val target = _place.value
+                var moved = 0
+                for (song in todo) {
+                    currentCoroutineContext().ensureActive()
+                    if (_place.value != target) break // you changed your mind: start again
+                    _moving.value = Moving(moved, todo.size)
+                    val location = try {
+                        put(song.track, extensionOf(song.file), null) { open(song.file) }
+                    } catch (e: Exception) {
+                        _moving.value = null
+                        say("Couldn't move all your downloads. ${e.message ?: ""}".trim())
+                        return
+                    }
+                    var stillWanted = false
+                    update { s ->
+                        if (s.saved[song.track.id]?.file == song.file) {
+                            stillWanted = true
+                            s.copy(saved = s.saved + (song.track.id to song.copy(file = location)))
+                        } else s
+                    }
+                    delete(if (stillWanted) song.file else location)
+                    moved++
+                }
+                if (_place.value == target) {
+                    if (moved > 0) say(if (moved == 1) "Moved 1 song" else "Moved $moved songs")
+                    break
+                }
+            }
+            letGoOfOldFolders()
+        } finally {
+            _moving.value = null
+            movingNow = false
+        }
+    }
+
+    // Hands back access to folders Lodestar no longer keeps songs in.
+    private fun letGoOfOldFolders() {
+        val current = (_place.value as? Place.Folder)?.uri
+        val used = _state.value.saved.values.mapNotNull { if (isDocument(it.file)) treeOf(it.file) else null }.toSet()
+        for (grant in context.contentResolver.persistedUriPermissions) {
+            if (grant.uri != current && grant.uri !in used) {
+                runCatching {
+                    context.contentResolver.releasePersistableUriPermission(
+                        grant.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }
+            }
+        }
+    }
+
+    // --- The list of songs ------------------------------------------------------------------
 
     private fun loadCovers() {
         OfflineCovers.files = covers.listFiles()?.filter { it.extension == "jpg" }?.associateBy { it.nameWithoutExtension } ?: emptyMap()
@@ -158,7 +403,12 @@ class Downloads(private val context: Context, private val store: Store) {
         _state.value = _state.value.copy(current = id, currentDone = done, currentTotal = total)
     }
 
-    fun file(id: String): File? = _state.value.saved[id]?.let { File(it.file) }?.takeIf { it.exists() }
+    // The address the player opens for a saved song, or null to stream it instead.
+    fun playable(id: String): String? {
+        val location = _state.value.saved[id]?.file ?: return null
+        if (isDocument(location)) return location
+        return File(location).takeIf { it.exists() }?.let { Uri.fromFile(it).toString() }
+    }
 
     fun savedTracks(): List<Track> = _state.value.saved.values.sortedByDescending { it.savedAt }.map { it.track.copy(starred = true) }
 
@@ -202,8 +452,9 @@ class Downloads(private val context: Context, private val store: Store) {
     fun remove(ids: Collection<String>) {
         val gone = ids.toSet()
         if (gone.isEmpty()) return
+        val files = mutableListOf<String>()
         update { s ->
-            for (id in gone) s.saved[id]?.let { File(it.file).delete() }
+            for (id in gone) s.saved[id]?.let { files += it.file }
             val saved = s.saved - gone
             val left = saved.values.map { it.track.albumId }.toSet()
             s.copy(
@@ -212,6 +463,7 @@ class Downloads(private val context: Context, private val store: Store) {
                 albums = s.albums.filterKeys { it in left || s.queue.any { t -> t.albumId == it && t.id !in gone } },
             )
         }
+        io.launch { files.forEach(::delete) }
         tidyCovers()
     }
 
@@ -224,14 +476,22 @@ class Downloads(private val context: Context, private val store: Store) {
 
     fun removeAll() {
         WorkManager.getInstance(context).cancelUniqueWork(WORK)
+        val files: List<String>
         synchronized(lock) {
+            files = _state.value.saved.values.map { it.file }
             root.listFiles()?.forEach { it.deleteRecursively() }
             songs.mkdirs()
+            parts.mkdirs()
             covers.mkdirs()
             _state.value = DownloadState()
             persist(_state.value)
         }
         OfflineCovers.files = emptyMap()
+        io.launch {
+            files.filter { isDocument(it) || !it.startsWith(root.absolutePath) }.forEach(::delete)
+            cardDir()?.listFiles()?.forEach { it.delete() }
+            letGoOfOldFolders()
+        }
     }
 
     private fun tidyCovers() {
@@ -270,7 +530,7 @@ class Downloads(private val context: Context, private val store: Store) {
     // Fetches one song. Picks up where a stopped download left off.
     suspend fun fetch(track: Track, http: OkHttpClient, api: Api, onProgress: (Long, Long) -> Unit = { _, _ -> }): Fetch {
         val name = track.id.replace(Regex("[^A-Za-z0-9]"), "_")
-        val part = File(songs, "$name.part")
+        val part = File(parts, "$name.part")
         var have = if (part.exists()) part.length() else 0L
         val request = Request.Builder().url(api.streamUrl(track.id)).apply {
             if (have > 0) header("Range", "bytes=$have-")
@@ -323,18 +583,21 @@ class Downloads(private val context: Context, private val store: Store) {
                     }
                 }
                 if (total > 0 && part.length() != total) return Fetch.Failed("The download was cut short")
-                val file = File(songs, "$name.$ext")
-                file.delete()
-                if (!part.renameTo(file)) return Fetch.Failed("Couldn't save the file")
+                val bytes = part.length()
+                val location = try {
+                    put(track, ext, part) { FileInputStream(part) }
+                } catch (e: Exception) {
+                    return Fetch.Failed(e.message ?: "Couldn't save the file")
+                }
                 saveCover(track.cover, http)
                 // The album page's cover can be a different picture address from the songs'.
                 _state.value.albums[track.albumId]?.cover?.let { saveCover(it, http) }
                 update { s ->
                     if (!s.isWaiting(track.id)) {
-                        file.delete()
+                        io.launch { delete(location) }
                         s
                     } else s.copy(
-                        saved = s.saved + (track.id to SavedSong(track.copy(starred = true), file.absolutePath, file.length(), System.currentTimeMillis())),
+                        saved = s.saved + (track.id to SavedSong(track.copy(starred = true), location, bytes, System.currentTimeMillis())),
                         queue = s.queue.filter { it.id != track.id },
                         current = null, currentDone = 0, currentTotal = 0,
                     )

@@ -27,6 +27,11 @@ class Store(context: Context) {
         set(value) = prefs.edit { putString("userName", value) }
 
     // Downloads wait for Wi-Fi unless this is on.
+    // Where downloads go: "phone", "card", or the address of a folder you picked.
+    var downloadPlace: String?
+        get() = prefs.getString("downloadPlace", null)
+        set(value) = prefs.edit { putString("downloadPlace", value) }
+
     var downloadOnMobile: Boolean
         get() = prefs.getBoolean("downloadOnMobile", false)
         set(value) = prefs.edit { putBoolean("downloadOnMobile", value) }

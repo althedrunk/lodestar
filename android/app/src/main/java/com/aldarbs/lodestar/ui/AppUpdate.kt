@@ -6,6 +6,7 @@ package com.aldarbs.lodestar.ui
 import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,9 +22,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aldarbs.lodestar.BuildConfig
@@ -138,23 +143,43 @@ fun AppUpdateCard(
 }
 
 // What's new, version by version (the version is only named when there's more than one).
+// A long list starts folded to its first few lines, so it never fills the screen.
 @Composable
 private fun ChangeList(changes: List<AppChange>, modifier: Modifier = Modifier) {
     val c = Ls.colors
     if (changes.isEmpty()) return
+    val total = changes.sumOf { it.items.size }
+    var open by rememberSaveable(changes) { mutableStateOf(false) }
+    val folded = !open && total > FOLDED_LINES
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("What's new", style = Type.small, color = c.accent)
+        var shown = 0
         for (change in changes) {
+            if (folded && shown >= FOLDED_LINES) break
             if (changes.size > 1) Text(change.version, style = Type.small, color = c.faint)
             for (item in change.items) {
+                if (folded && shown >= FOLDED_LINES) break
+                shown++
                 Row {
                     Text("•", style = Type.small, color = c.muted, modifier = Modifier.width(14.dp))
                     Text(item, style = Type.small, color = c.ink)
                 }
             }
         }
+        if (total > FOLDED_LINES) {
+            Row(
+                Modifier.clip(RoundedCornerShape(8.dp)).clickable { open = !open }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(if (open) "Show less" else "Show all $total changes", style = Type.small, color = c.accent)
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Down, null, tint = c.accent, modifier = Modifier.size(14.dp).rotate(if (open) 180f else 0f))
+            }
+        }
     }
 }
+
+private const val FOLDED_LINES = 3
 
 // Shown on Home the first time the app opens after an update, until you say you've seen it.
 @Composable
