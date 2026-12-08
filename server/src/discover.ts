@@ -181,3 +181,18 @@ export async function discover() {
     sections: wanted.map((id) => cache!.sections.get(id) ?? { id, items: [] }),
   };
 }
+
+// For the Home page's spotlight: today's new releases if Discover has worked them out already.
+// It never waits on the catalogue; a cold day starts the work so a later visit has them.
+export interface NewRelease { id: string; title: string; type: string | null; cover: string | null; released: string; artist: string; artistId: string }
+let warmedAt = 0;
+export function cachedNewReleases(): NewRelease[] | null {
+  const day = new Date().toISOString().slice(0, 10);
+  const items = cache?.key.startsWith(`${day}|`) ? cache.sections.get("new")?.items : undefined;
+  if (items) return items as NewRelease[];
+  if (layout().find((x) => x.id === "new")?.on && Date.now() - warmedAt > 15 * 60_000) {
+    warmedAt = Date.now();
+    void discover().catch((e) => log.warn(`Discover (for Home): ${message(e)}`));
+  }
+  return null;
+}

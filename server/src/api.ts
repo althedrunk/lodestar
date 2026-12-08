@@ -18,6 +18,7 @@ import { config } from "./config.ts";
 import * as connections from "./connections.ts";
 import { HistoryError, historyTotals, importLastfm, importListenBrainz, importSpotify, listHistoryImports, recordOwnPlay, removeHistoryImport } from "./history.ts";
 import { stats } from "./stats.ts";
+import { spotlights } from "./spotlight.ts";
 import { discover, layout as discoverLayout, saveLayout as saveDiscoverLayout } from "./discover.ts";
 import { expiredPage, latestApp, linkWorks, newDownloadLink, sendApk } from "./phoneapp.ts";
 import { all, get, now, run, transaction, type AlbumRow, type TrackRow } from "./db.ts";
@@ -410,7 +411,8 @@ app.get("/api/home", (c) => {
      GROUP BY t.id ORDER BY COUNT(*) DESC, MAX(p.played_at) DESC LIMIT 6`, now() - 30 * 24 * 3600 * 1000,
   ).map((t) => trackView(t, albumById(t.album_id)));
 
-  return c.json({ jumpBackIn, recentlyStarred, onRepeat });
+  // The website's banner; the phone app still reads jumpBackIn.
+  return c.json({ jumpBackIn, spotlights: spotlights(), recentlyStarred, onRepeat });
 });
 
 app.get("/api/library", (c) => {

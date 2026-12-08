@@ -96,8 +96,13 @@ export interface ArtistDetail {
 
 export type StarredItem = ({ kind: "album" } & Album) | ({ kind: "songs"; songs: number } & Album) | ({ kind: "track" } & Track);
 
+export type SpotKind = "jump" | "new" | "onthisday" | "forgotten";
+// One album for the Home banner, and why it's there.
+export interface Spot { kind: SpotKind; kicker: string; note: string | null; album: Album }
+
 export interface Home {
   jumpBackIn: (Album & { starred: Track[] }) | null;
+  spotlights: Spot[];
   recentlyStarred: StarredItem[];
   onRepeat: Track[];
 }
