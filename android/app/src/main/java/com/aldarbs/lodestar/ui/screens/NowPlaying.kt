@@ -135,7 +135,7 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
     val playingId by rememberUpdatedState(track.id)
     if (BuildConfig.DEBUG) LaunchedEffect(Unit) {
         snapshotFlow {
-            "now=$playingId " + list.layoutInfo.visibleItemsInfo.filter { (it.key as? String)?.startsWith("next") == true }
+            "now=$playingId pad=${list.layoutInfo.beforeContentPadding} " + list.layoutInfo.visibleItemsInfo.filter { (it.key as? String)?.startsWith("next") == true }
                 .joinToString(" ") { "${it.key}|${it.offset}|${it.size}" }
         }.collect { android.util.Log.d("LodestarUpNext", it) }
     }

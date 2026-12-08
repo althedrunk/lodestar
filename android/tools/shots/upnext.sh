@@ -33,10 +33,13 @@ echo "rows logged: $(adb logcat -d -s LodestarUpNext:D | grep -c 'now=')" >> "$R
 for round in 1 2; do
   before="$(rows)"
   echo "round $round before: $before" >> "$R"
-  # The second-to-last row on screen: lower down, but fully in view.
-  pick="$(echo "$before" | tr ' ' '\n' | grep '^next' | tail -2 | head -1)"
+  # Round 1: a row near the bottom of the screen. Round 2: back up to a dimmed one near the top.
+  if [ "$round" = 1 ]; then pick="$(echo "$before" | tr ' ' '\n' | grep '^next' | tail -3 | head -1)"
+  else pick="$(echo "$before" | tr ' ' '\n' | grep '^next' | head -5 | tail -1)"; fi
   key="${pick%%|*}"; rest="${pick#*|}"; offset="${rest%%|*}"; height="${rest#*|}"
-  y=$(( offset + height / 2 ))
+  # Row offsets start below the list's top padding (the status bar).
+  pad="$(echo "$before" | sed 's/.* pad=\([0-9]*\).*/\1/')"
+  y=$(( offset + height / 2 + pad ))
   echo "round $round tap: $key at offset $offset (y $y)" >> "$R"
   adb shell input tap 540 "$y"
   sleep 4
@@ -44,6 +47,7 @@ for round in 1 2; do
   echo "round $round after: $after" >> "$R"
   moved="$(echo "$after" | tr ' ' '\n' | grep "^$key|" | head -1)"
   now="$(echo "$after" | sed 's/^now=\([^ ]*\).*/\1/')"
+  echo "round $round all offsets same: $([ "$(echo "$before" | cut -d' ' -f3-)" = "$(echo "$after" | cut -d' ' -f3-)" ] && echo yes || echo NO)" >> "$R"
   echo "round $round result: tapped ${key#next} now playing $now; offset before $offset, after ${moved:+$(echo "$moved" | cut -d'|' -f2)}" >> "$R"
   shot "up-next-$((round + 1))-after-tap-$round"
 done
