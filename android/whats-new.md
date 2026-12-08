@@ -6,6 +6,11 @@ These words appear in the app's update card, once after updating, and on the Git
 so write them for the person using the app. A version tag won't build without its section.
 -->
 
+## 0.4.1
+
+- Fixed Up next still jumping when you tapped a song while playing a long list, such as all your stars.
+- The song that's playing now is shown at the top of Up next.
+
 ## 0.4.0
 
 - If you unstar something by mistake, you can now undo it. Tap Undo on the message that appears and it goes straight back into your stars, and anything you'd downloaded stays on your phone.
