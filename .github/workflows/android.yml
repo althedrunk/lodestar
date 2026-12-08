@@ -7,7 +7,7 @@ name: Android
 on:
   push:
     branches: [main]
-    paths: ["android/**", ".github/workflows/android.yml"]
+    paths: ["android/**", ".github/workflows/android.yml", "scripts/whats-new.py"]
     tags: ["android-v*"]
   workflow_dispatch:
 
@@ -31,13 +31,16 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
+      # A version tag needs its changes written in android/whats-new.md first. Test builds are
+      # named after the newest version there.
       - name: Work out the version
         id: version
         run: |
           if [[ "$GITHUB_REF" == refs/tags/android-v* ]]; then
             name="${GITHUB_REF#refs/tags/android-v}"
+            python3 ../scripts/whats-new.py check "$name"
           else
-            name="0.1.0-build.${GITHUB_RUN_NUMBER}"
+            name="$(python3 ../scripts/whats-new.py top)-build.${GITHUB_RUN_NUMBER}"
           fi
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
@@ -70,8 +73,13 @@ jobs:
           size=$(stat -c %s out/lodestar.apk)
           sum=$(sha256sum out/lodestar.apk | cut -d' ' -f1)
           at=$(($(date +%s) * 1000))
-          printf '{"versionCode":%s,"versionName":"%s","size":%s,"sha256":"%s","at":%s}\n' \
-            "$GITHUB_RUN_NUMBER" "${{ steps.version.outputs.name }}" "$size" "$sum" "$at" > out/latest.json
+          # The version details phones read, with what's new in each version (whats-new.md).
+          python3 - "$GITHUB_RUN_NUMBER" "${{ steps.version.outputs.name }}" "$size" "$sum" "$at" "$(python3 ../scripts/whats-new.py json)" > out/latest.json <<'PY'
+          import json, sys
+          code, name, size, sha, at, changes = sys.argv[1:7]
+          print(json.dumps({"versionCode": int(code), "versionName": name, "size": int(size), "sha256": sha, "at": int(at),
+                            "changes": json.loads(changes)}, ensure_ascii=False, separators=(",", ":")))
+          PY
           cat out/latest.json
           rm -f "$RUNNER_TEMP/lodestar.jks"
 
@@ -85,5 +93,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          { python3 ../scripts/whats-new.py release "${{ steps.version.outputs.name }}"; cat ../.github/android-release-notes.md; } > "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" out/lodestar.apk out/latest.json \
-            --title "Lodestar for Android ${{ steps.version.outputs.name }} (phone app)" --notes-file ../.github/android-release-notes.md
+            --title "Lodestar for Android ${{ steps.version.outputs.name }} (phone app)" --notes-file "$RUNNER_TEMP/notes.md"

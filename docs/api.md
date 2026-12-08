@@ -14,7 +14,7 @@ Sign-in: the first visit creates the only account (`POST /api/register`); sign-u
 | `GET /api/home` | the album to jump back into, the banner's spotlights (jump back in, a new release from your artists, this week in an earlier year, a favourite gone quiet), recent stars, most played |
 | `GET /api/discover` | Discover: new releases from your artists, songs picked for you, similar artists and the albums chart, in the sections and order saved in preferences (`discover`) |
 | `GET /api/preview/:id` | a song's 30-second preview, passed through from Deezer |
-| `GET /api/app/latest` | the newest Android app: `{ versionCode, versionName, size, sha256, at }`, or 404 |
+| `GET /api/app/latest` | the newest Android app: `{ versionCode, versionName, size, sha256, at, changes }`, where `changes` is what's new, newest version first (`[{ version, items }]`), or 404 |
 | `GET /api/app/apk` | that app's APK |
 | `GET /api/search?q=` | songs, albums and artists |
 | `GET /api/albums/:id` | an album with each song's star and state |

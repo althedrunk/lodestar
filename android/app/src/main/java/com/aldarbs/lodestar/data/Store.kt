@@ -45,6 +45,11 @@ class Store(context: Context) {
         _visualiser.value = style
     }
 
+    // The app version last opened, to show what's new once after an update.
+    var seenVersion: String?
+        get() = prefs.getString("seenVersion", null)
+        set(value) = prefs.edit { putString("seenVersion", value) }
+
     // Even volume: every song at the same loudness. This phone only, on unless turned off.
     private val _evenVolume = MutableStateFlow(prefs.getBoolean("evenVolume", true))
     val evenVolume: StateFlow<Boolean> = _evenVolume.asStateFlow()

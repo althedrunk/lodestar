@@ -9,7 +9,7 @@ import { Readable } from "node:stream";
 import type { Context } from "hono";
 import { config } from "./config.ts";
 
-export interface AppRelease { versionCode: number; versionName: string; size: number; sha256: string; at: number; notes?: string }
+export interface AppRelease { versionCode: number; versionName: string; size: number; sha256: string; at: number; notes?: string; changes?: { version: string; items: string[] }[] }
 
 const dir = () => path.join(config.dataDir, "app");
 

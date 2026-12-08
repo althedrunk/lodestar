@@ -1,6 +1,9 @@
 // The app's shared parts, made once: settings, the server connection, your stars and the player.
 package com.aldarbs.lodestar
 
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
@@ -61,7 +64,7 @@ class Graph(private val app: Application) {
     val plays = PlayLog(store)
     val library = Library(api, downloads, scope, ::say)
     val player = PlayerHub(app, api, http, downloads, plays, store.evenVolume, scope, ::say)
-    val updater = Updater(api, http, scope, ::say)
+    val updater = Updater(app, api, http, store, scope, ::say)
 
     // On launch: with a saved session, check it's still good. Without a signal, carry on as
     // signed in so the app still opens; the screens say when they can't reach the server.
@@ -177,6 +180,12 @@ class LodestarApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         graph = Graph(this)
         graph.start()
+        // Back in the app after a while: look for an update again.
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                if (graph.auth.value is Auth.In) graph.updater.checkIfStale()
+            }
+        })
     }
 
     // Covers load through the same connection as everything else.

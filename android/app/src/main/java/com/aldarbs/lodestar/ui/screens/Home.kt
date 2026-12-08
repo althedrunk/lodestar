@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aldarbs.lodestar.Auth
 import com.aldarbs.lodestar.Graph
 import com.aldarbs.lodestar.ui.AppUpdateCard
+import com.aldarbs.lodestar.ui.WhatsNewCard
 import com.aldarbs.lodestar.ui.Cover
 import com.aldarbs.lodestar.ui.Glow
 import com.aldarbs.lodestar.ui.Go
@@ -68,6 +69,7 @@ fun HomeScreen(graph: Graph, go: Go) {
             Text(greeting() + (name?.let { ", $it" } ?: ""), style = Type.display, color = c.ink, modifier = Modifier.padding(horizontal = 20.dp))
             Spacer(Modifier.height(22.dp))
         }
+        item { WhatsNewCard(graph, Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
         item { AppUpdateCard(graph, activity, Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
         val data = home.data
         if (data == null) {

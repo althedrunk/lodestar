@@ -1,10 +1,12 @@
-// The app update card used on Home and in Settings. Updates come from the owner's own
-// Lodestar server, so this stays clear and useful without looking like a store banner.
+// The app update card used on Home and in Settings, with what's new in the update, and the
+// card Home shows once after an update. Updates come from the owner's own Lodestar server, so
+// this stays clear and useful without looking like a store banner.
 package com.aldarbs.lodestar.ui
 
 import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aldarbs.lodestar.BuildConfig
 import com.aldarbs.lodestar.Graph
+import com.aldarbs.lodestar.data.AppChange
 
 @Composable
 fun AppUpdateCard(
@@ -67,6 +70,7 @@ fun AppUpdateCard(
                     enabled = progress == null && activity != null,
                 )
             }
+            release?.let { r -> ChangeList(graph.updater.changesFor(r), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) }
         } else {
             Column(Modifier.padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -99,6 +103,13 @@ fun AppUpdateCard(
                     },
                     style = Type.small, color = c.muted,
                 )
+                release?.let { r ->
+                    val changes = graph.updater.changesFor(r)
+                    if (changes.isNotEmpty()) {
+                        Spacer(Modifier.height(16.dp))
+                        ChangeList(changes)
+                    }
+                }
                 if (progress != null) {
                     Spacer(Modifier.height(14.dp))
                     Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(c.lineStrong)) {
@@ -122,6 +133,52 @@ fun AppUpdateCard(
                     )
                 }
             }
+        }
+    }
+}
+
+// What's new, version by version (the version is only named when there's more than one).
+@Composable
+private fun ChangeList(changes: List<AppChange>, modifier: Modifier = Modifier) {
+    val c = Ls.colors
+    if (changes.isEmpty()) return
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("What's new", style = Type.small, color = c.accent)
+        for (change in changes) {
+            if (changes.size > 1) Text(change.version, style = Type.small, color = c.faint)
+            for (item in change.items) {
+                Row {
+                    Text("•", style = Type.small, color = c.muted, modifier = Modifier.width(14.dp))
+                    Text(item, style = Type.small, color = c.ink)
+                }
+            }
+        }
+    }
+}
+
+// Shown on Home the first time the app opens after an update, until you say you've seen it.
+@Composable
+fun WhatsNewCard(graph: Graph, modifier: Modifier = Modifier) {
+    val c = Ls.colors
+    val changes by graph.updater.justUpdated.collectAsStateWithLifecycle()
+    if (changes.isEmpty()) return
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.accent.copy(alpha = 0.32f), shape),
+    ) {
+        Box(Modifier.fillMaxWidth().height(2.dp).background(c.accent))
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Mark, null, tint = c.accent, modifier = Modifier.size(21.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Updated", style = Type.small, color = c.accent)
+                    Text("Lodestar ${BuildConfig.VERSION_NAME.substringBefore("-")}", style = Type.bodyStrong, color = c.ink)
+                }
+                LsButton("Got it", graph.updater::seenWhatsNew, primary = false)
+            }
+            Spacer(Modifier.height(14.dp))
+            ChangeList(changes)
         }
     }
 }

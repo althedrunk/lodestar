@@ -150,7 +150,32 @@ data class DiscoverArtist(val id: String, val name: String, val picture: String?
 data class ChartAlbum(val position: Int, val id: String, val title: String, val artist: String, val artistId: String = "", val cover: String? = null)
 
 @Serializable
-data class AppRelease(val versionCode: Int, val versionName: String, val size: Long = 0, val at: Long = 0)
+data class AppRelease(
+    val versionCode: Int,
+    val versionName: String,
+    val size: Long = 0,
+    val at: Long = 0,
+    // What's new in each version, newest first (android/whats-new.md).
+    val changes: List<AppChange> = emptyList(),
+)
+
+@Serializable
+data class AppChange(val version: String, val items: List<String> = emptyList())
+
+// Version names like "0.2.0" (or a test build, "0.2.0-build.41") as numbers to compare.
+private fun versionParts(name: String): List<Int>? =
+    Regex("""^v?(\d+)\.(\d+)\.(\d+)""").find(name)?.groupValues?.drop(1)?.map { it.toInt() }
+
+fun versionNewer(a: String, b: String): Boolean {
+    val x = versionParts(a) ?: return false
+    val y = versionParts(b) ?: return true
+    for (i in 0..2) if (x[i] != y[i]) return x[i] > y[i]
+    return false
+}
+
+// The changes between two versions: newer than `from`, up to and including `to`.
+fun AppRelease.changesBetween(from: String, to: String): List<AppChange> =
+    changes.filter { versionNewer(it.version, from) && !versionNewer(it.version, to) && it.items.isNotEmpty() }
 
 // A song that may not be in your stars: search results, an artist's popular songs, Discover.
 data class LooseSong(
