@@ -4,6 +4,11 @@
 
 Lodestar is your own music service. Star a song or an album and Lodestar finds it on Usenet, streams it in through [InfiniDysk](https://github.com/infinidysk) and plays it to your browser, your phone and your car. Nothing is downloaded to your server: the songs you star simply become playable.
 
+**Lodestar comes in two parts, both in this repository:**
+
+1. **The server**, which you run yourself with Docker. It does the finding and streaming, and it serves the website you listen on. [Set it up](#set-it-up) first.
+2. **The Android app** (optional), which connects to your server. Your server hands it out, so you don't need to download it from here. The download under Releases is the same app.
+
 ![Lodestar's home page](docs/screenshots/home.webp)
 
 ## What it does
@@ -62,7 +67,7 @@ Put Lodestar behind HTTPS (a reverse proxy such as Nginx Proxy Manager or Caddy)
 
 ## The Android app
 
-Each Lodestar server hands out its own copy of the app. Open Settings, App on the website and scan the QR code with your phone, or download the APK from there. The app checks your server for updates each time it opens.
+The app needs a Lodestar server to connect to; it does nothing on its own. Each Lodestar server hands out its own copy of the app. Open Settings, App on the website and scan the QR code with your phone, or download the APK from there. The app checks your server for updates each time it opens.
 
 On first launch, type your server's address on the sign-in screen, then sign in with your Lodestar account.
 
