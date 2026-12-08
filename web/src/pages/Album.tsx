@@ -9,6 +9,7 @@ import { useCallback, useState } from "react";
 import { latest, refreshLibrary, setAlbumStar, useLibrary } from "../library.ts";
 import { currentOf, playTracks, toggle, usePlayer } from "../player.ts";
 import { Link, albumPath, artistPath } from "../router.tsx";
+import { ArtistLink } from "../names.tsx";
 
 const kind = (type: string | null) => (type === "single" ? "Single" : type === "ep" ? "EP" : type === "compile" ? "Compilation" : "Album");
 
@@ -55,7 +56,7 @@ export function AlbumPage({ id }: { id: string }) {
           <Cover src={data.cover} size={1000} alt={`${data.title} cover`} className="sleeve-cover" />
           <div className="sleeve-text">
             <h1>{data.title}</h1>
-            {data.artistId ? <Link to={artistPath(data.artistId)} className="by">{data.artist}</Link> : <span className="by">{data.artist}</span>}
+            <ArtistLink id={data.artistId} name={data.artist} className="by" />
             <span className="meta">{[kind(data.type), data.year, plural(tracks.length, "song"), longDuration(data.durationS)].filter(Boolean).join(" · ")}</span>
           </div>
           <div className="actions">

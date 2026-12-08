@@ -7,6 +7,7 @@ import { Cover } from "./components.tsx";
 import * as I from "./icons.tsx";
 import { Link, albumPath } from "./router.tsx";
 import { plural } from "./format.ts";
+import { AlbumLink, ArtistLink } from "./names.tsx";
 
 const STEPS: { key: StageName[]; label: string }[] = [
   { key: ["setup", "waiting", "paused", "searching"], label: "Search" },
@@ -102,13 +103,13 @@ export function ActivityPanel({ onClose }: { onClose: () => void }) {
               {working.length === 0 && <p className="activity-quiet"><I.Mark size={16} /> All quiet. Everything you've starred is ready.</p>}
               {working.map((w) => (
                 <article key={w.albumId} className="job">
-                  <Link to={albumPath(w.albumId)} className="job-top" onClick={onClose}>
+                  <div className="job-top stretch-box">
                     <Cover src={w.cover} size={120} />
                     <span className="job-text">
-                      <strong>{w.title}</strong>
-                      <span>{w.artist} · {plural(w.songs, "song")}{w.tried > 0 ? ` · try ${w.tried + (w.stage?.stage === "retrying" ? 1 : 0)}` : ""}</span>
+                      <Link to={albumPath(w.albumId)} className="stretch" onClick={onClose}><strong>{w.title}</strong></Link>
+                      <span><ArtistLink name={w.artist} onClick={onClose} /> · {plural(w.songs, "song")}{w.tried > 0 ? ` · try ${w.tried + (w.stage?.stage === "retrying" ? 1 : 0)}` : ""}</span>
                     </span>
-                  </Link>
+                  </div>
                   {w.stage && <Steps stage={w.stage} />}
                   {w.stage && <p className="job-line"><span className="pulse" aria-hidden />{stageLine(w.stage)}</p>}
                   {w.stage?.release && (
@@ -125,15 +126,15 @@ export function ActivityPanel({ onClose }: { onClose: () => void }) {
               <section>
                 <h3>Trying again later</h3>
                 {later.map((w) => (
-                  <Link key={w.albumId} to={albumPath(w.albumId)} className="job later" onClick={onClose}>
+                  <div key={w.albumId} className="job later stretch-box">
                     <span className="job-top">
                       <Cover src={w.cover} size={120} />
                       <span className="job-text">
-                        <strong>{w.title}</strong>
-                        <span>{w.later?.note ?? "Not found yet"} · next try {untilText(w.later!.retryAt)}</span>
+                        <Link to={albumPath(w.albumId)} className="stretch" onClick={onClose}><strong>{w.title}</strong></Link>
+                        <span><ArtistLink name={w.artist} onClick={onClose} /> · {w.later?.note ?? "Not found yet"} · next try {untilText(w.later!.retryAt)}</span>
                       </span>
                     </span>
-                  </Link>
+                  </div>
                 ))}
               </section>
             )}
@@ -146,7 +147,7 @@ export function ActivityPanel({ onClose }: { onClose: () => void }) {
                   <li key={`${e.at}-${i}`} className={e.kind}>
                     <time>{clock(e.at)}</time>
                     <span className="log-dot" aria-hidden />
-                    <span className="log-text"><strong>{e.title}</strong>{e.artist ? ` · ${e.artist}` : ""}<br />{e.text}</span>
+                    <span className="log-text"><strong><AlbumLink id={e.albumId} title={e.title} onClick={onClose} /></strong>{e.artist ? <> · <ArtistLink name={e.artist} onClick={onClose} /></> : ""}<br />{e.text}</span>
                   </li>
                 ))}
               </ol>

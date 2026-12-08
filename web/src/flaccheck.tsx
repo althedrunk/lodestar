@@ -9,6 +9,7 @@ import * as I from "./icons.tsx";
 import { refreshLibrary } from "./library.ts";
 import { Link, albumPath } from "./router.tsx";
 import { toast } from "./toast.ts";
+import { AlbumLink, ArtistLink } from "./names.tsx";
 
 export interface FlacSong { id: string; title: string; artist: string; albumId: string }
 
@@ -148,7 +149,7 @@ export function FlacSheet({ song, onClose }: { song: FlacSong; onClose: () => vo
         <header className="activity-head">
           <div>
             <h2>FLAC check</h2>
-            <p>{song.title} · {song.artist}</p>
+            <p><AlbumLink id={song.albumId} title={song.title} onClick={onClose} /> · <ArtistLink name={song.artist} onClick={onClose} /></p>
           </div>
           <button type="button" className="icon round" aria-label="Close" onClick={onClose}><I.Back style={{ rotate: "180deg" }} /></button>
         </header>
@@ -238,7 +239,7 @@ export function FlacSettings({ Row }: { Row: (p: { title: string; detail?: React
             <Link to={albumPath(f.albumId)} className="flac-row-cover"><Cover src={f.cover} size={120} /></Link>
             <span className="flac-row-text">
               <strong>{f.title}</strong>
-              <span>{f.artist} · {f.album}</span>
+              <span><ArtistLink name={f.artist} /> · <AlbumLink id={f.albumId} title={f.album} /></span>
               <span className="flac-row-why">{SHORT[f.check.verdict]}{f.check.cutoffHz && f.check.verdict !== "upsampled" ? ` · stops at ${khz(f.check.cutoffHz)}` : ""}
                 {f.upgrade === "looking" ? " · looking for a better copy" : f.upgrade === "none-found" ? " · no better copy found" : f.upgrade === "kept" ? " · kept" : ""}</span>
             </span>

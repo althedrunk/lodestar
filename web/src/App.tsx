@@ -3,6 +3,7 @@ import { api } from "./api.ts";
 import { refreshLibrary } from "./library.ts";
 import { AlbumPage } from "./pages/Album.tsx";
 import { ArtistPage } from "./pages/Artist.tsx";
+import { FindArtist } from "./names.tsx";
 import { HomePage } from "./pages/Home.tsx";
 import { ImportPage } from "./pages/Import.tsx";
 import { StatsPage } from "./pages/Stats.tsx";
@@ -20,7 +21,7 @@ import { MobileNav, PlayerBar, Sidebar, Toasts, TopBar } from "./shell.tsx";
 import { usePlayer } from "./player.ts";
 
 function Page() {
-  const { pathname } = useLocation();
+  const { pathname, searchParams } = useLocation();
   const [, section, id] = pathname.split("/");
   if (pathname === "/") return <HomePage />;
   if (section === "search") return <SearchPage />;
@@ -31,6 +32,7 @@ function Page() {
   if (section === "stats") return <StatsPage />;
   if (section === "album" && id) return <AlbumPage id={decodeURIComponent(id)} />;
   if (section === "artist" && id) return <ArtistPage id={decodeURIComponent(id)} />;
+  if (section === "artist" && searchParams.get("name")) return <FindArtist name={searchParams.get("name")!} />;
   return (
     <div className="page">
       <h1 className="page-title">Nothing here</h1>

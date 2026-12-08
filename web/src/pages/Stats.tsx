@@ -7,6 +7,7 @@ import { Cover } from "../components.tsx";
 import { useTitle } from "../hooks.ts";
 import * as I from "../icons.tsx";
 import { Link, albumPath, artistPath } from "../router.tsx";
+import { ArtistLink } from "../names.tsx";
 
 const n = (v: number) => v.toLocaleString("en-GB");
 const listens = (v: number) => `${n(v)} ${v === 1 ? "listen" : "listens"}`;
@@ -201,11 +202,14 @@ export function StatsPage() {
           <ol className="st-list">
             {data.songs.map((s, i) => (
               <li key={`${s.artist}|${s.title}`}>
-                <Link to={s.albumId ? albumPath(s.albumId) : `/search?q=${encodeURIComponent(`${s.artist} ${s.title}`)}`} className="st-item">
+                <div className="st-item stretch-box">
                   <Rank i={i} /><Cover src={s.cover} size={120} />
-                  <span className="st-item-text"><strong>{s.title}</strong><span>{s.artist}</span></span>
+                  <span className="st-item-text">
+                    <Link to={s.albumId ? albumPath(s.albumId) : `/search?q=${encodeURIComponent(`${s.artist} ${s.title}`)}`} className="stretch"><strong>{s.title}</strong></Link>
+                    <span><ArtistLink name={s.artist} /></span>
+                  </span>
                   <span className="st-count">{n(s.listens)}</span>
-                </Link>
+                </div>
               </li>
             ))}
           </ol>
@@ -218,11 +222,11 @@ export function StatsPage() {
           <ol className="st-albums">
             {data.albums.map((a, i) => (
               <li key={`${a.artist}|${a.title}`}>
-                <Link to={a.id ? albumPath(a.id) : `/search?q=${encodeURIComponent(`${a.artist} ${a.title}`)}`} className="st-album">
+                <div className="st-album stretch-box">
                   <span className="st-album-art"><Cover src={a.cover} size={250} /><Rank i={i} /></span>
-                  <strong>{a.title}</strong>
-                  <span>{a.artist} · {n(a.listens)}</span>
-                </Link>
+                  <Link to={a.id ? albumPath(a.id) : `/search?q=${encodeURIComponent(`${a.artist} ${a.title}`)}`} className="stretch"><strong>{a.title}</strong></Link>
+                  <span><ArtistLink name={a.artist} /> · {n(a.listens)}</span>
+                </div>
               </li>
             ))}
           </ol>
@@ -241,16 +245,16 @@ export function StatsPage() {
               <li><strong>{listens(f.busiestDay.listens)}</strong><span>On {dayText(f.busiestDay.day)}, your busiest day.</span></li>
             )}
             {f.onRepeat && (
-              <li><strong>{f.onRepeat.times} times in a day</strong><span>“{f.onRepeat.title}” by {f.onRepeat.artist}, on {shortDay(f.onRepeat.day)}. On repeat.</span></li>
+              <li><strong>{f.onRepeat.times} times in a day</strong><span>“{f.onRepeat.title}” by <ArtistLink name={f.onRepeat.artist} />, on {shortDay(f.onRepeat.day)}. On repeat.</span></li>
             )}
             {f.newArtists != null && f.newArtists > 0 && (
               <li><strong>{n(f.newArtists)} new artists</strong><span>Artists you heard for the first time {periodName(data.period)}.</span></li>
             )}
             {f.mostSkipped && (
-              <li><strong>Skipped {f.mostSkipped.times} times</strong><span>“{f.mostSkipped.title}” by {f.mostSkipped.artist}. Maybe it's time.</span></li>
+              <li><strong>Skipped {f.mostSkipped.times} times</strong><span>“{f.mostSkipped.title}” by <ArtistLink name={f.mostSkipped.artist} />. Maybe it's time.</span></li>
             )}
             {f.first && (
-              <li><strong>First listen</strong><span>“{f.first.title}” by {f.first.artist}, on {shortDay(new Date(f.first.at).toISOString().slice(0, 10))}.</span></li>
+              <li><strong>First listen</strong><span>“{f.first.title}” by <ArtistLink name={f.first.artist} />, on {shortDay(new Date(f.first.at).toISOString().slice(0, 10))}.</span></li>
             )}
             {f.daysListened != null && f.daysListened > 1 && (
               <li><strong>{n(Math.round(t.listens / f.daysListened))} a day</strong><span>Songs on a day you listen to music.</span></li>

@@ -1,7 +1,7 @@
 // Groups your starred songs for the sidebar and library: a whole album shows as the album.
 import type { Track } from "./api.ts";
 
-export interface AlbumGroup { kind: "album"; id: string; title: string; artist: string; cover: string | null; tracks: Track[]; latest: number; whole: boolean }
+export interface AlbumGroup { kind: "album"; id: string; title: string; artist: string; artistId: string | null; cover: string | null; tracks: Track[]; latest: number; whole: boolean }
 export interface SongItem { kind: "track"; track: Track; latest: number }
 export interface ArtistGroup { id: string | null; name: string; cover: string | null; count: number; latest: number }
 
@@ -10,7 +10,7 @@ export function albumGroups(tracks: Track[]): AlbumGroup[] {
   for (const t of tracks) {
     if (!t.starred) continue;
     const g = groups.get(t.albumId) ?? {
-      kind: "album" as const, id: t.albumId, title: t.album ?? "", artist: t.artist, cover: t.cover, tracks: [], latest: 0, whole: false,
+      kind: "album" as const, id: t.albumId, title: t.album ?? "", artist: t.artist, artistId: t.artistId, cover: t.cover, tracks: [], latest: 0, whole: false,
     };
     g.tracks.push(t);
     g.latest = Math.max(g.latest, t.starredAt ?? 0);

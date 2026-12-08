@@ -12,6 +12,7 @@ import { ImportCard, LookalikeCard } from "../imports.tsx";
 import { refreshLibrary } from "../library.ts";
 import { Link, albumPath, useLocation } from "../router.tsx";
 import { toast } from "../toast.ts";
+import { ArtistLink } from "../names.tsx";
 
 // One drop of NZBs, followed to the end: sent to InfiniDysk, then each import worked out.
 // Kept outside the page so it's still there when you come back to it.
@@ -135,7 +136,7 @@ function RecentRow({ group }: { group: Group }) {
       <li className="recent-row">
         <Link to={albumPath(first.album.id)} className="recent-cover" aria-hidden tabIndex={-1}><Cover src={first.album.cover} size={120} /></Link>
         <span className="recent-text">
-          <span className="recent-title"><Link to={albumPath(first.album.id)}>{first.album.title}</Link><span>{first.album.artist}</span></span>
+          <span className="recent-title"><Link to={albumPath(first.album.id)}>{first.album.title}</Link><span><ArtistLink name={first.album.artist} /></span></span>
           <span>
             {swapped ? `${plural(songs, "song")} now ${songs === 1 ? "plays" : "play"}` : `${plural(songs, "song")} added`}
             {many ? <> from <button type="button" className="text-button inline" aria-expanded={open} onClick={() => setOpen(!open)}>{plural(group.items.length, "NZB")}</button></>

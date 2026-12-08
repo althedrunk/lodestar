@@ -13,6 +13,7 @@ import {
 import { usePrefs, type VisualiserChoice } from "./prefs.ts";
 import { Link, albumPath, artistPath } from "./router.tsx";
 import { setNowPlaying, usePhoneLayout } from "./ui.ts";
+import { ArtistLink } from "./names.tsx";
 
 function Visualiser({ style, coverRef }: { style: VisualiserChoice; coverRef: RefObject<HTMLDivElement | null> }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -169,7 +170,7 @@ export function NowPlaying() {
             <div className="np-titles">
               <h2 key={track.id}>{track.title}</h2>
               <p>
-                {track.artistId ? <Link to={artistPath(track.artistId)} onClick={close}>{track.artist}</Link> : track.artist}
+                <ArtistLink id={track.artistId} name={track.artist} onClick={close} />
                 {track.album && track.albumId && <> · <Link to={albumPath(track.albumId)} onClick={close}>{track.album}</Link></>}
               </p>
             </div>

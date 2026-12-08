@@ -5,6 +5,7 @@ import { Cover, Loading, Problem, Section, SongRows, Tile } from "../components.
 import { useLoad, useTitle } from "../hooks.ts";
 import { useLibrary } from "../library.ts";
 import { Link, albumPath, artistPath } from "../router.tsx";
+import { ArtistAnd, ArtistLink } from "../names.tsx";
 
 const kind = (type: string | null) => (type === "single" ? "Single" : type === "ep" ? "EP" : type === "compile" ? "Compilation" : "Album");
 
@@ -31,7 +32,7 @@ function Part({ section }: { section: DiscoverSection }) {
         <Section title="New from your artists">
           <div className="grid shelf">
             {section.items.map((r) => (
-              <Tile key={r.id} to={albumPath(r.id)} cover={r.cover} title={r.title} sub={`${r.artist} · ${r.type === "album" ? "Album, " : ""}${released(r.released)}`} />
+              <Tile key={r.id} to={albumPath(r.id)} cover={r.cover} title={r.title} sub={<ArtistAnd id={r.artistId} name={r.artist} rest={`${r.type === "album" ? "Album, " : ""}${released(r.released)}`} />} />
             ))}
           </div>
         </Section>
@@ -42,7 +43,7 @@ function Part({ section }: { section: DiscoverSection }) {
           <p className="disc-why">From the circles of {names(section.items.map((s) => s.because))}. Press a cover to hear 30 seconds.</p>
           <div className="two-col">
             <SongRows songs={section.items.map((s) => ({
-              id: s.id, title: s.title, artist: s.artist, durationS: s.durationS,
+              id: s.id, title: s.title, artist: s.artist, artistId: s.artistId, durationS: s.durationS,
               cover: s.album?.cover ?? null, albumId: s.album?.id ?? null, albumTitle: s.album?.title,
             }))} />
           </div>
@@ -61,12 +62,10 @@ function Part({ section }: { section: DiscoverSection }) {
         <Section title="What's big right now" action={<span className="more quiet">Albums chart</span>}>
           <ol className="chart">
             {section.items.map((a) => (
-              <li key={a.id}>
-                <Link to={albumPath(a.id)} className="chart-row">
-                  <span className="chart-pos">{a.position}</span>
-                  <Cover src={a.cover} size={120} />
-                  <span className="chart-text"><strong>{a.title}</strong><span>{a.artist}</span></span>
-                </Link>
+              <li key={a.id} className="chart-row stretch-box">
+                <span className="chart-pos">{a.position}</span>
+                <Cover src={a.cover} size={120} />
+                <span className="chart-text"><Link to={albumPath(a.id)} className="stretch"><strong>{a.title}</strong></Link><span><ArtistLink id={a.artistId} name={a.artist} /></span></span>
               </li>
             ))}
           </ol>

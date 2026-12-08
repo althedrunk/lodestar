@@ -17,6 +17,7 @@ import { albumGroups, artistGroups, mixedItems } from "./stars.ts";
 import { useToasts } from "./toast.ts";
 import { useUser } from "./user.ts";
 import { setNowPlaying } from "./ui.ts";
+import { AlbumLink, ArtistAnd, ArtistLink } from "./names.tsx";
 
 type Filter = "All" | "Songs" | "Albums" | "Artists";
 
@@ -53,15 +54,15 @@ export function Sidebar() {
       : filter === "Songs" ? starred.map((t) => ({ kind: "track" as const, track: t, latest: t.starredAt ?? 0 }))
       : mixedItems(starred);
     list = items.map((item) => item.kind === "album" ? (
-      <Link key={item.id} to={albumPath(item.id)} className={`li ${item.id === playingAlbum ? "playing" : ""}`} title={mini ? `${item.title} · ${item.artist}` : undefined}>
+      <div key={item.id} className={`li stretch-box ${item.id === playingAlbum ? "playing" : ""}`} title={mini ? `${item.title} · ${item.artist}` : undefined}>
         <Cover src={item.cover} size={120} />
-        <span className="li-text"><span className="li-title">{item.title}</span><span className="li-sub">{item.whole ? `Album · ${item.artist}` : `${item.artist} · ${plural(item.tracks.length, "song")}`}</span></span>
-      </Link>
+        <span className="li-text"><Link to={albumPath(item.id)} className="li-title stretch">{item.title}</Link><span className="li-sub">{item.whole ? <>Album · <ArtistLink id={item.artistId} name={item.artist} /></> : <ArtistAnd id={item.artistId} name={item.artist} rest={plural(item.tracks.length, "song")} />}</span></span>
+      </div>
     ) : (
-      <Link key={item.track.id} to={albumPath(item.track.albumId)} className={`li ${item.track.id === playingTrack ? "playing" : ""}`} title={mini ? `${item.track.title} · ${item.track.artist}` : undefined}>
+      <div key={item.track.id} className={`li stretch-box ${item.track.id === playingTrack ? "playing" : ""}`} title={mini ? `${item.track.title} · ${item.track.artist}` : undefined}>
         <Cover src={item.track.cover} size={120} />
-        <span className="li-text"><span className="li-title">{item.track.title}</span><span className="li-sub">{item.track.artist}</span></span>
-      </Link>
+        <span className="li-text"><Link to={albumPath(item.track.albumId)} className="li-title stretch">{item.track.title}</Link><span className="li-sub"><ArtistLink id={item.track.artistId} name={item.track.artist} /></span></span>
+      </div>
     ));
   }
 
@@ -206,8 +207,8 @@ export function PlayerBar() {
             {track.albumId ? <Link to={albumPath(track.albumId)} className="now-title">{track.title}</Link> : <span className="now-title">{track.title}</span>}
             <span className="now-sub">
               {isPreview ? "Preview · " : ""}
-              {track.artistId ? <Link to={artistPath(track.artistId)}>{track.artist}</Link> : track.artist}
-              {track.album ? ` · ${track.album}` : ""}
+              <ArtistLink id={track.artistId} name={track.artist} />
+              {track.album ? <> · <AlbumLink id={track.albumId} title={track.album} /></> : ""}
             </span>
           </div>
           <button type="button" className={`icon star ${starred ? "on" : ""} desktop-only`} aria-pressed={starred}

@@ -177,6 +177,7 @@ img.cover.loading { opacity: 0; color: transparent; }
 .cover.empty { display: flex; align-items: center; justify-content: center; background: linear-gradient(145deg, var(--raised), var(--surface)); }
 
 .tile { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.tile-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .tile .cover { margin-bottom: 8px; box-shadow: inset 0 1px 0 rgb(var(--fg-rgb) / 0.06), 0 14px 30px -12px rgb(0 0 0 / calc(0.7 * var(--shadow))); transition: transform 0.2s, filter 0.2s; }
 .tile:hover .cover { transform: translateY(-3px); filter: brightness(1.07); }
 .tile-title { font-weight: 500; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1158,3 +1159,14 @@ body.locked { overflow: hidden; }
 .flac-row-text .flac-row-why { color: var(--warn, #f0b35a); }
 .badge-button { background: none; cursor: pointer; transition: color 0.15s, border-color 0.15s; }
 .badge-button:hover { color: var(--ink); border-color: var(--accent); }
+
+/* ---------- Names that link ---------- */
+/* A card or row that links somewhere as a whole, with names inside that link elsewhere: the
+   main link stretches over the card, and the names sit on top of it. */
+.stretch-box { position: relative; }
+.stretch::after { content: ""; position: absolute; inset: 0; z-index: 0; border-radius: inherit; }
+.stretch-box .name-link { position: relative; z-index: 1; }
+.name-link:hover { text-decoration: underline; text-underline-offset: 2px; color: var(--ink); }
+/* Titles that became the stretched link keep their one-line, trimmed look. */
+a.li-title, .chart-text .stretch, .st-item-text .stretch, .job-text .stretch, .missing-album .stretch, .st-album .stretch { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; }
+.st-album .stretch strong { display: inline; }

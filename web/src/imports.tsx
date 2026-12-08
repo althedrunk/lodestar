@@ -8,6 +8,7 @@ import * as I from "./icons.tsx";
 import { refreshLibrary } from "./library.ts";
 import { Link, albumPath } from "./router.tsx";
 import { toast } from "./toast.ts";
+import { AlbumLink, ArtistLink } from "./names.tsx";
 
 // The server words its notes for one import; a card for several says them in the plural.
 const plural = (note: string | null) => note
@@ -50,7 +51,7 @@ function SongPicker({ item, busy, onAdd }: { item: Import & { album: NonNullable
     <div className="song-pick">
       <div className="song-pick-album">
         <Cover src={item.album.cover} size={120} />
-        <span className="job-text"><strong>{item.album.title}</strong><span>{item.album.artist} · {songCount(songs.length)} in it</span></span>
+        <span className="job-text"><strong><AlbumLink id={item.album.id} title={item.album.title} /></strong><span><ArtistLink name={item.album.artist} /> · {songCount(songs.length)} in it</span></span>
       </div>
       <div className="song-pick-bar">
         <span>{on.size} of {songs.length} chosen</span>
@@ -226,7 +227,7 @@ export function LookalikeCard({ item, onChanged }: { item: Lookalike; onChanged:
             <Cover src={item.album.cover} size={120} />
             <span className="job-text">
               <strong>{item.song.title}</strong>
-              <span><Link to={albumPath(item.album.id)}>{item.album.title}</Link> · {duration(item.song.durationS)}</span>
+              <span><AlbumLink id={item.album.id} title={item.album.title} /> · <ArtistLink name={item.album.artist} /> · {duration(item.song.durationS)}</span>
             </span>
           </div>
         </div>

@@ -10,6 +10,7 @@ import * as I from "./icons.tsx";
 import { refreshLibrary } from "./library.ts";
 import { Link, albumPath } from "./router.tsx";
 import { toast } from "./toast.ts";
+import { ArtistLink } from "./names.tsx";
 
 type Working = Activity["working"][number];
 interface Group { albumId: string; title: string; artist: string; cover: string | null; tracks: Track[]; latest: number }
@@ -92,13 +93,13 @@ export function MissingList({ starred }: { starred: Track[] }) {
       {groups.map((g) => (
         <article key={g.albumId} className={`missing-card ${g.why.kind}`}>
           <header className="missing-top">
-            <Link to={albumPath(g.albumId)} className="missing-album">
+            <div className="missing-album stretch-box">
               <Cover src={g.cover} size={120} />
               <span>
-                <strong>{g.title}</strong>
-                <span>{g.artist} · {plural(g.tracks.length, "song")} missing</span>
+                <Link to={albumPath(g.albumId)} className="stretch"><strong>{g.title}</strong></Link>
+                <span><ArtistLink id={g.tracks[0]?.artistId} name={g.artist} /> · {plural(g.tracks.length, "song")} missing</span>
               </span>
-            </Link>
+            </div>
             <Link to={albumPath(g.albumId)} className="icon round" aria-label={`Open ${g.title}`}><I.Forward size={16} /></Link>
           </header>
 

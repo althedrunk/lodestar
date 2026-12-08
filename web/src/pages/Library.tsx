@@ -8,6 +8,7 @@ import { playTracks } from "../player.ts";
 import { Link, albumPath, artistPath, navigate, useLocation } from "../router.tsx";
 import { albumGroups, artistGroups } from "../stars.ts";
 import { MissingList } from "../missing.tsx";
+import { ArtistAnd, ArtistLink } from "../names.tsx";
 
 const TABS = ["Songs", "Albums", "Artists", "Missing"] as const;
 type Tab = (typeof TABS)[number];
@@ -52,7 +53,7 @@ export function LibraryPage() {
       {tab === "Albums" && (
         <div className="grid">
           {albumGroups(starred).map((g) => <Tile key={g.id} to={albumPath(g.id)} cover={g.cover} title={g.title}
-            sub={g.whole ? `Album · ${g.artist}` : `${g.artist} · ${plural(g.tracks.length, "song")}`} />)}
+            sub={g.whole ? <>Album · <ArtistLink id={g.artistId} name={g.artist} /></> : <ArtistAnd id={g.artistId} name={g.artist} rest={plural(g.tracks.length, "song")} />} />)}
         </div>
       )}
       {tab === "Artists" && (

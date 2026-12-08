@@ -7,6 +7,7 @@ import { latest, useLibrary } from "../library.ts";
 import { currentOf, playTracks, toggle, usePlayer } from "../player.ts";
 import { Link, albumPath, navigate } from "../router.tsx";
 import { firstName, useUser } from "../user.ts";
+import { ArtistLink } from "../names.tsx";
 
 export function HomePage() {
   useTitle(null);
@@ -35,7 +36,7 @@ export function HomePage() {
             <div className="hero-text">
               <span className="kicker">Jump back in</span>
               <h2><Link to={albumPath(j.id)}>{j.title}</Link></h2>
-              <span className="meta">{j.artist}{j.year ? ` · ${j.year}` : ""} · {songs.length} of {plural(j.trackCount ?? songs.length, "song")} in your stars</span>
+              <span className="meta"><ArtistLink id={j.artistId} name={j.artist} />{j.year ? ` · ${j.year}` : ""} · {songs.length} of {plural(j.trackCount ?? songs.length, "song")} in your stars</span>
               <div className="actions">
                 <PlayButton label={`Play ${j.title}`} playing={Boolean(thisPlaying && playing)} text={thisPlaying && playing ? "Pause" : "Play"}
                   onClick={() => (thisPlaying ? toggle() : playTracks(songs))} />
@@ -63,9 +64,9 @@ export function HomePage() {
         <Section title="Recently starred" action={<Link to="/library" className="more">See all</Link>}>
           <div className="grid shelf">
             {data.recentlyStarred.slice(0, 12).map((item) => item.kind === "track"
-              ? <Tile key={`t${item.id}`} to={albumPath(item.albumId)} cover={item.cover} title={item.title} sub={item.artist} />
+              ? <Tile key={`t${item.id}`} to={albumPath(item.albumId)} cover={item.cover} title={item.title} sub={<ArtistLink id={item.artistId} name={item.artist} />} />
               : <Tile key={`a${item.id}`} to={albumPath(item.id)} cover={item.cover} title={item.title}
-                  sub={`${item.kind === "album" ? "Whole album" : plural(item.songs, "song")} · ${item.artist}`} />)}
+                  sub={<>{item.kind === "album" ? "Whole album" : plural(item.songs, "song")} · <ArtistLink id={item.artistId} name={item.artist} /></>} />)}
           </div>
         </Section>
       )}

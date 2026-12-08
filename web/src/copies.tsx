@@ -7,6 +7,7 @@ import * as I from "./icons.tsx";
 import { NzbButton } from "./components.tsx";
 import { refreshLibrary } from "./library.ts";
 import { toast } from "./toast.ts";
+import { ArtistLink } from "./names.tsx";
 
 const sizeText = (bytes: number | null) => !bytes ? null : bytes > 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
 const kindText = (c: Copy) => c.format === "flac" ? (c.hires ? "Hi-Res" : "Lossless")
@@ -140,7 +141,7 @@ export function CopiesSheet({ albumId, title, artist, onClose, onChanged }:
         <header className="activity-head">
           <div>
             <h2>Copies</h2>
-            <p>{title} · {artist}</p>
+            <p>{title} · <ArtistLink name={artist} onClick={onClose} /></p>
           </div>
           <button type="button" className="icon round" aria-label="Close" onClick={onClose}><I.Back style={{ rotate: "180deg" }} /></button>
         </header>

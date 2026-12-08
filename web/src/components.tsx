@@ -6,6 +6,7 @@ import { Bars, Mark, Pause, Play, Star } from "./icons.tsx";
 import { setTrackStar, useLibrary, latest } from "./library.ts";
 import { currentId, playPreview, playTracks, seek, toggle, usePlayer } from "./player.ts";
 import { FlacMark } from "./flaccheck.tsx";
+import { AlbumLink, ArtistLink } from "./names.tsx";
 import { Link, albumPath } from "./router.tsx";
 
 export function Cover({ src, size, alt = "", className = "", round = false }:
@@ -112,8 +113,8 @@ export function TrackList({ tracks, showCover = false, showAlbum = false, number
                 {/* On an album page the band's name under every song says nothing; guests still show. */}
                 {t.artist !== albumArtist && (
                   <span className="sub">
-                    {t.artistId ? <Link to={`/artist/${t.artistId}`}>{t.artist}</Link> : t.artist}
-                    {showAlbum && t.album && <> · <Link to={albumPath(t.albumId)}>{t.album}</Link></>}
+                    <ArtistLink id={t.artistId} name={t.artist} />
+                    {showAlbum && t.album && <> · <AlbumLink id={t.albumId} title={t.album} /></>}
                   </span>
                 )}
               </span>
@@ -128,13 +129,16 @@ export function TrackList({ tracks, showCover = false, showAlbum = false, number
   );
 }
 
+// A cover with its title. The whole tile opens `to`; names in `sub` (an artist) link on their own.
 export function Tile({ to, cover, title, sub, round = false }: { to: string; cover: string | null; title: string; sub: ReactNode; round?: boolean }) {
   return (
-    <Link to={to} className="tile">
-      <Cover src={cover} size={500} round={round} />
-      <span className="tile-title">{title}</span>
+    <div className="tile stretch-box">
+      <Link to={to} className="tile-main stretch">
+        <Cover src={cover} size={500} round={round} />
+        <span className="tile-title">{title}</span>
+      </Link>
       <span className="tile-sub">{sub}</span>
-    </Link>
+    </div>
   );
 }
 
@@ -181,7 +185,7 @@ export function Problem({ text, retry }: { text: string; retry?: () => void }) {
 }
 
 // A song from search or an artist's top songs: it may not be in your stars yet.
-export interface LooseSong { id: string; title: string; artist: string; durationS: number | null; cover: string | null; albumId: string | null; albumTitle?: string | null }
+export interface LooseSong { id: string; title: string; artist: string; artistId?: string | null; durationS: number | null; cover: string | null; albumId: string | null; albumTitle?: string | null }
 
 // Songs that aren't ready to play offer a 30-second preview from the cover instead.
 export function SongRows({ songs, rank = false, hideArtist = false, note }:
@@ -233,8 +237,8 @@ export function SongRows({ songs, rank = false, hideArtist = false, note }:
                   : s.albumId ? <Link to={albumPath(s.albumId)} className="title">{s.title}</Link> : <span className="title">{s.title}</span>}
                 <span className="sub">
                   {note ? note(s) : <>
-                    {hideArtist ? null : s.artist}
-                    {s.albumTitle && s.albumId ? <>{hideArtist ? "" : " · "}<Link to={albumPath(s.albumId)}>{s.albumTitle}</Link></> : null}
+                    {hideArtist ? null : <ArtistLink id={s.artistId} name={s.artist} />}
+                    {s.albumTitle && s.albumId ? <>{hideArtist ? "" : " · "}<AlbumLink id={s.albumId} title={s.albumTitle} /></> : null}
                   </>}
                 </span>
               </span>
