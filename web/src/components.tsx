@@ -5,6 +5,7 @@ import { coverAt, duration } from "./format.ts";
 import { Bars, Mark, Pause, Play, Star } from "./icons.tsx";
 import { setTrackStar, useLibrary, latest } from "./library.ts";
 import { currentId, playPreview, playTracks, seek, toggle, usePlayer } from "./player.ts";
+import { FlacMark } from "./flaccheck.tsx";
 import { Link, albumPath } from "./router.tsx";
 
 export function Cover({ src, size, alt = "", className = "", round = false }:
@@ -116,7 +117,7 @@ export function TrackList({ tracks, showCover = false, showAlbum = false, number
                   </span>
                 )}
               </span>
-              <StatusNote track={t} />
+              {t.check ? <FlacMark song={t} verdict={t.check.verdict} upgrade={t.check.upgrade} /> : <StatusNote track={t} />}
               <StarButton starred={t.starred} label={t.title} onToggle={() => void setTrackStar(t.id, !t.starred).catch(() => {})} />
               <span className="time">{duration(t.durationS)}</span>
             </div>

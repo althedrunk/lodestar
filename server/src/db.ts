@@ -247,6 +247,16 @@ if (!(db.prepare("PRAGMA table_info(grabs)").all() as Array<{ name: string }>).s
   db.exec("ALTER TABLE grabs ADD COLUMN chosen INTEGER NOT NULL DEFAULT 0");
 }
 
+// The FLAC check's result for each file (see spectrum.ts). fc_upgrade: 0 nothing to do,
+// 1 looking for a better copy, 2 none found so this one stays, 3 you said keep it.
+if (!(db.prepare("PRAGMA table_info(files)").all() as Array<{ name: string }>).some((c) => c.name === "fc_verdict")) {
+  db.exec(`ALTER TABLE files ADD COLUMN fc_verdict TEXT;
+    ALTER TABLE files ADD COLUMN fc_cutoff INTEGER;
+    ALTER TABLE files ADD COLUMN fc_note TEXT;
+    ALTER TABLE files ADD COLUMN fc_at INTEGER;
+    ALTER TABLE files ADD COLUMN fc_upgrade INTEGER NOT NULL DEFAULT 0;`);
+}
+
 // Imports can wait for you to choose which of their songs to keep.
 if (!(db.prepare("PRAGMA table_info(imports)").all() as Array<{ name: string }>).some((c) => c.name === "songs")) {
   db.exec("ALTER TABLE imports ADD COLUMN songs TEXT");

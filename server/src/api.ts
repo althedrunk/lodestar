@@ -23,6 +23,8 @@ import { expiredPage, latestApp, linkWorks, newDownloadLink, sendApk } from "./p
 import { all, get, now, run, transaction, type AlbumRow, type TrackRow } from "./db.ts";
 import * as dysk from "./infinidysk.ts";
 import { log, message } from "./log.ts";
+import { checkView, findBetter, FlacError, flacSummary, keepIt, saveFlacSettings, spectrumFor, startScan, stopScan, upgradeName } from "./flaccheck.ts";
+import { suspicious } from "./spectrum.ts";
 import { albumStage, fallbackChoice, qualityChoice, recentEvents, tick, trackState, wantedAlbums } from "./worker.ts";
 
 const MIME: Record<string, string> = {
@@ -30,7 +32,10 @@ const MIME: Record<string, string> = {
   oga: "audio/ogg", opus: "audio/ogg", wav: "audio/wav", aif: "audio/aiff", aiff: "audio/aiff",
 };
 
-interface FileRow { track_id: string; path: string; format: string | null; bitrate: number | null; sample_rate: number | null; bit_depth: number | null; size: number | null }
+interface FileRow {
+  track_id: string; path: string; format: string | null; bitrate: number | null; sample_rate: number | null; bit_depth: number | null; size: number | null;
+  fc_verdict: string | null; fc_cutoff: number | null; fc_note: string | null; fc_upgrade: number;
+}
 
 function trackView(t: TrackRow, album?: AlbumRow) {
   const star = get<{ starred_at: number; removed_at: number | null }>("SELECT starred_at, removed_at FROM stars WHERE track_id = ?", t.id);
@@ -43,6 +48,8 @@ function trackView(t: TrackRow, album?: AlbumRow) {
     state: star || file ? trackState(t.id) : null,
     stage: !file && star && !star.removed_at ? stageView(t.album_id) : null,
     quality: file ? { format: file.format, bitrate: file.bitrate, sampleRate: file.sample_rate, bitDepth: file.bit_depth } : null,
+    // The FLAC check, only when it found something.
+    check: file && suspicious(file.fc_verdict) ? { ...checkView(file)!, upgrade: upgradeName(file.fc_upgrade) } : null,
   };
 }
 
@@ -455,6 +462,32 @@ app.patch("/api/preferences", async (c) => {
   return c.json(preferences());
 });
 
+// The FLAC check: its settings, the library check, and one song's picture.
+const flacError = (e: unknown) => {
+  if (e instanceof FlacError) return { error: e.message, status: e.status };
+  throw e;
+};
+app.get("/api/flac-check", (c) => c.json(flacSummary()));
+app.patch("/api/flac-check", async (c) => {
+  const body = await c.req.json().catch(() => ({})) as { on?: unknown; action?: unknown };
+  try { saveFlacSettings(body); } catch (e) { return c.json({ error: (e as Error).message }, 400); }
+  return c.json(flacSummary());
+});
+app.post("/api/flac-check/scan", (c) => { startScan(); return c.json(flacSummary()); });
+app.delete("/api/flac-check/scan", (c) => { stopScan(); return c.json(flacSummary()); });
+app.get("/api/tracks/:id/flac-check", async (c) => {
+  try { return c.json(await spectrumFor(deezer.dzId(c.req.param("id")))); }
+  catch (e) { const r = flacError(e); return c.json({ error: r.error }, r.status); }
+});
+app.post("/api/tracks/:id/flac-check/better", (c) => {
+  try { findBetter(deezer.dzId(c.req.param("id"))); return c.json({ ok: true }); }
+  catch (e) { const r = flacError(e); return c.json({ error: r.error }, r.status); }
+});
+app.post("/api/tracks/:id/flac-check/keep", (c) => {
+  try { keepIt(deezer.dzId(c.req.param("id"))); return c.json({ ok: true }); }
+  catch (e) { const r = flacError(e); return c.json({ error: r.error }, r.status); }
+});
+
 // Discover: music picked from your stars and listening, in the sections you chose.
 app.get("/api/discover", async (c) => c.json(await discover()));
 
@@ -550,7 +583,7 @@ app.get("/api/activity", (c) => {
     const album = albumOf(id);
     const songs = get<{ n: number }>(
       `SELECT COUNT(*) AS n FROM stars s JOIN tracks t ON t.id = s.track_id LEFT JOIN files f ON f.track_id = t.id
-       WHERE t.album_id = ? AND s.removed_at IS NULL AND f.track_id IS NULL`, id)?.n ?? 0;
+       WHERE t.album_id = ? AND s.removed_at IS NULL AND (f.track_id IS NULL OR f.fc_upgrade = 1)`, id)?.n ?? 0;
     const search = get<{ next_try_at: number | null; note: string | null }>("SELECT next_try_at, note FROM album_search WHERE album_id = ?", id);
     const tried = get<{ n: number }>("SELECT COUNT(*) AS n FROM grabs WHERE album_id = ?", id)?.n ?? 0;
     const later = search?.next_try_at && search.next_try_at > now() ? { retryAt: search.next_try_at, note: search.note } : null;

@@ -13,6 +13,8 @@ import { findReleases, type Candidate } from "./sources/prowlarr.ts";
 import { findLookalikes, holdLookalikes } from "./lookalikes.ts";
 import { isAudio, matchFiles, readFileInfo } from "./tags.ts";
 import { formatRank } from "./sources/matching.ts";
+import { checkSafely, flacCheckOn, saveCheck, wantsBetter } from "./flaccheck.ts";
+import { worthReplacing, type Check } from "./spectrum.ts";
 
 const SEARCH_TTL_MS = 12 * 3600 * 1000;       // reuse search results for retries within this time
 const RETRY_AFTER_MS = 12 * 3600 * 1000;      // when every release failed, search again after this
@@ -73,14 +75,15 @@ export function qualityChoice(): QualityChoice {
   return value === "hires" || value === "compact" ? value : "lossless";
 }
 
-// Starred songs with no file, grouped by album. A song with a file waiting for you to check
-// isn't searched for meanwhile; saying no to it makes it wanted again.
+// Starred songs with no file, or whose file the FLAC check found was made from an MP3 or AAC,
+// grouped by album. A song with a file waiting for you to check isn't searched for meanwhile;
+// saying no to it makes it wanted again.
 export function wantedAlbums(): string[] {
   return all<{ album_id: string }>(
     `SELECT DISTINCT t.album_id FROM stars s
        JOIN tracks t ON t.id = s.track_id
        LEFT JOIN files f ON f.track_id = s.track_id
-     WHERE s.removed_at IS NULL AND f.track_id IS NULL
+     WHERE s.removed_at IS NULL AND (f.track_id IS NULL OR f.fc_upgrade = 1)
        AND NOT EXISTS (SELECT 1 FROM lookalikes l WHERE l.track_id = s.track_id)
      ORDER BY s.starred_at`,
   ).map((r) => r.album_id);
@@ -89,10 +92,14 @@ export function wantedAlbums(): string[] {
 function wantedTracks(albumId: string): TrackRow[] {
   return all<TrackRow>(
     `SELECT t.* FROM tracks t JOIN stars s ON s.track_id = t.id LEFT JOIN files f ON f.track_id = t.id
-     WHERE t.album_id = ? AND s.removed_at IS NULL AND f.track_id IS NULL ORDER BY t.disc, t.number`,
+     WHERE t.album_id = ? AND s.removed_at IS NULL AND (f.track_id IS NULL OR f.fc_upgrade = 1) ORDER BY t.disc, t.number`,
     albumId,
   );
 }
+
+// Songs of an album that play, but from a copy Lodestar is trying to better.
+const upgrading = (albumId: string) => new Set(all<{ track_id: string }>(
+  "SELECT f.track_id FROM files f JOIN tracks t ON t.id = f.track_id WHERE t.album_id = ? AND f.fc_upgrade = 1", albumId).map((r) => r.track_id));
 
 const activeGrabs = () => all<GrabRow>("SELECT * FROM grabs WHERE status = 'importing'");
 
@@ -143,9 +150,16 @@ async function startGrab(albumId: string): Promise<void> {
     .map((g) => g.guid));
   const blocked = new Set(all<{ guid: string }>("SELECT guid FROM blocklist").map((r) => r.guid));
   const choice = qualityChoice();
-  const strict = fallbackChoice() === "wait";
+  // Only songs wanting a better copy (the FLAC check flagged them): only real FLACs will do,
+  // and never the copies they came from.
+  const better = upgrading(albumId);
+  const onlyBetter = better.size > 0 && wantedTracks(albumId).every((t) => better.has(t.id));
+  const strict = fallbackChoice() === "wait" || onlyBetter;
+  const flaggedGrabs = new Set(all<{ grab_id: number }>(
+    `SELECT DISTINCT f.grab_id FROM files f JOIN tracks t ON t.id = f.track_id
+     WHERE t.album_id = ? AND (f.fc_verdict IN ('lossy', 'lossy-high') OR f.fc_upgrade = 1)`, albumId).map((r) => r.grab_id));
   // A release that worked before for this album holds its other songs too: try it first.
-  const worked = grabs.filter((g) => g.status === "done" && !blocked.has(g.guid))
+  const worked = grabs.filter((g) => g.status === "done" && !blocked.has(g.guid) && !flaggedGrabs.has(g.id))
     .map((g) => ({ guid: g.guid, release: g.release, url: g.url, indexer: g.indexer, size: g.size ?? 0, format: g.format }));
   type Next = (typeof worked)[number] | Candidate;
   let next: Next | undefined;
@@ -163,9 +177,20 @@ async function startGrab(albumId: string): Promise<void> {
   next ??= worked.find((c) => !usedUp.has(c.guid));
   if (!next) {
     candidates ??= await candidatesFor(album);
-    next = candidates.find((c) => !usedUp.has(c.guid) && !blocked.has(c.guid) && (!strict || isPreferredKind(c, choice)));
+    const flaggedGuids = new Set(grabs.filter((g) => flaggedGrabs.has(g.id)).map((g) => g.guid));
+    next = candidates.find((c) => !usedUp.has(c.guid) && !blocked.has(c.guid) && !flaggedGuids.has(c.guid)
+      && (onlyBetter ? isPreferredKind(c, "lossless") : !strict || isPreferredKind(c, choice)));
   }
   candidates ??= [];
+
+  if (!next && onlyBetter) {
+    // Nothing better around: the songs keep the copy they have, and Lodestar stops looking.
+    run(`UPDATE files SET fc_upgrade = 2 WHERE fc_upgrade = 1 AND track_id IN (SELECT id FROM tracks WHERE album_id = ?)`, albumId);
+    log.info(`No better copy of ${album.artist_name} - ${album.title} found; keeping the one it has`);
+    note(albumId, "info", "No better copy found; keeping the one you have");
+    stages.delete(albumId);
+    return;
+  }
 
   if (!next) {
     const usable = candidates.filter((c) => !blocked.has(c.guid));
@@ -260,15 +285,39 @@ export async function keepStarred(grab: GrabRow, dir: string, takeOver = false):
     if (held.length) await letGoOfSongs(grab.album_id, held);
   }
   const wanted = wantedTracks(grab.album_id);
+  const better = upgrading(grab.album_id);
   const keep = new Map(wanted.filter((t) => matched.has(t.id)).map((t) => [t.id, matched.get(t.id)!]));
+
+  // The FLAC check, on each song about to be kept. A song that's here to replace a flagged
+  // copy only does so if it's better; otherwise the copy you have stays.
+  const checks = new Map<string, Check>();
+  if (flacCheckOn()) {
+    for (const [trackId, file] of keep) {
+      if (file.format !== "flac") continue;
+      const track = wanted.find((t) => t.id === trackId);
+      checks.set(trackId, await checkSafely(file.path, file.durationS ?? track?.duration_s ?? null));
+    }
+  }
+  const swaps: string[] = [];
+  let noBetter = 0;   // here, but no better than the copy you have
+  for (const trackId of better) {
+    if (!keep.has(trackId)) continue;
+    const file = keep.get(trackId)!;
+    if (!grab.chosen && (file.format !== "flac" || worthReplacing(checks.get(trackId)?.verdict))) { keep.delete(trackId); noBetter++; }
+    else swaps.push(trackId);
+  }
+
   // Starred songs still without a file may be here under another name: a file nobody claimed
   // that runs the same length is kept for you to check on the Import page.
-  const maybe = findLookalikes(files, matched.values(), wanted.filter((t) => !keep.has(t.id)));
+  const maybe = findLookalikes(files, matched.values(), wanted.filter((t) => !keep.has(t.id) && !better.has(t.id)));
 
   if (keep.size === 0 && maybe.length === 0) {
     await dysk.removeFolder(grab.nzo_id, dir).catch((e) => log.warn(`Couldn't remove ${dir}: ${message(e)}`));
-    return fail(grab.id, `None of the ${audio.length} files is a starred song`);
+    const flaggedToo = wanted.some((t) => better.has(t.id) && matched.has(t.id));
+    return fail(grab.id, flaggedToo ? "Its songs failed the FLAC check too" : `None of the ${audio.length} files is a starred song`);
   }
+  // The better copies take over: the flagged files leave first.
+  if (swaps.length) await letGoOfSongs(grab.album_id, swaps);
 
   transaction(() => {
     for (const [trackId, file] of keep) {
@@ -279,6 +328,8 @@ export async function keepStarred(grab: GrabRow, dir: string, takeOver = false):
         trackId, file.path, file.entry.path, grab.id, file.format, file.bitrate, file.sampleRate, file.bitDepth,
         file.entry.size ?? null, now(), now(),
       );
+      const check = checks.get(trackId);
+      if (check) saveCheck(trackId, check, wantsBetter(check.verdict, grab.id) ? 1 : 0);
     }
     holdLookalikes(grab.id, maybe);
     run("UPDATE grabs SET status = 'done', error = NULL, updated_at = ? WHERE id = ?", now(), grab.id);
@@ -293,12 +344,24 @@ export async function keepStarred(grab: GrabRow, dir: string, takeOver = false):
     await dysk.removeItem(entry.item_id).then(() => removed++).catch((e) => log.warn(`Couldn't remove ${entry.path}: ${message(e)}`));
   }
   const missing = wanted.length - keep.size - maybe.length;
-  const toCheck = maybe.length ? `; ${maybe.length} to check on the Import page` : "";
-  note(grab.album_id, "ok", `Ready: ${keep.size} ${keep.size === 1 ? "song" : "songs"}${toCheck}${missing ? `; ${missing} still to find` : ""}`);
+  const stillMissing = missing - noBetter;
+  const songs = (n: number) => `${n} ${n === 1 ? "song" : "songs"}`;
+  const flagged = [...checks].filter(([id, c]) => keep.has(id) && worthReplacing(c.verdict)).length;
+  const fresh = keep.size - swaps.length;
+  const said = [
+    fresh ? `Ready: ${songs(fresh)}${flagged ? ` (${flagged} failed the FLAC check, so Lodestar keeps looking)` : ""}` : "",
+    swaps.length ? `${songs(swaps.length)} swapped for a better copy` : "",
+    noBetter ? `${songs(noBetter)} no better than the copy you have` : "",
+    maybe.length ? `${maybe.length} to check on the Import page` : "",
+    stillMissing > 0 ? `${stillMissing} still to find` : "",
+  ].filter(Boolean).join("; ");
+  note(grab.album_id, "ok", said || "Ready");
   if (missing) setStage(grab.album_id, "retrying"); else stages.delete(grab.album_id);
   log.info(`"${grab.release}": kept ${keep.size} starred song(s), removed ${removed} other file(s)` +
     (maybe.length ? `, held ${maybe.length} look-alike(s) to check` : "") +
-    (missing ? `; ${missing} starred song(s) weren't in it, trying another release` : ""));
+    (swaps.length ? `, swapped ${swaps.length} flagged song(s) for this copy` : "") +
+    (noBetter ? `, ${noBetter} flagged song(s) were no better here` : "") +
+    (stillMissing > 0 ? `; ${stillMissing} starred song(s) weren't in it, trying another release` : ""));
 }
 
 let running = false;

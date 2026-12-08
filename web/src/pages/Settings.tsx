@@ -4,6 +4,7 @@ import qrcode from "qrcode-generator";
 import { api, type AppRelease, type DiscoverSectionId, type Preferences, type QualityChoice, type Scrobbling } from "../api.ts";
 import { applyEq } from "../audiofx.ts";
 import { ConnectionsSettings } from "../connections.tsx";
+import { FlacSettings } from "../flaccheck.tsx";
 import { Segmented, Switch } from "../components.tsx";
 import { useTitle } from "../hooks.ts";
 import { useGlide } from "../motion.ts";
@@ -20,6 +21,7 @@ const SECTIONS = [
   { id: "sound", label: "Sound" },
   { id: "discover", label: "Discover" },
   { id: "quality", label: "Quality" },
+  { id: "flac-check", label: "FLAC check" },
   { id: "connections", label: "Connections" },
   { id: "scrobbling", label: "Scrobbling" },
   { id: "app", label: "App" },
@@ -64,6 +66,11 @@ export function SettingsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // On phones the sections scroll sideways: keep the open one in view.
+  useEffect(() => {
+    document.querySelector(".set-nav a.on")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [section]);
+
   const open = (id: string) => {
     history.replaceState(history.state, "", `${location.pathname}${location.search}#${id}`);
     setSection(id);
@@ -85,6 +92,11 @@ export function SettingsPage() {
           {section === "sound" && <SoundSettings />}
           {section === "discover" && <DiscoverSettings />}
           {section === "quality" && <QualitySettings />}
+          {section === "flac-check" && (
+            <Block id="flac-check" title="FLAC check" intro="Spots FLACs made from MP3 or AAC files. They're bigger, but sound no better than the file they came from.">
+              <FlacSettings Row={Row} />
+            </Block>
+          )}
           {section === "connections" && (
             <Block id="connections" title="Connections" intro="The services Lodestar works with. Details saved here replace any in the server's .env file.">
               <ConnectionsSettings />

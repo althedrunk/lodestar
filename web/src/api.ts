@@ -9,6 +9,20 @@ export interface Track {
   durationS: number | null; albumId: string; album?: string; albumTrackCount: number | null; cover: string | null;
   starred: boolean; starredAt: number | null; state: TrackState; quality: Quality | null;
   stage?: TrackStage | null;
+  check?: FlacFlag | null;
+}
+
+// The FLAC check (Settings, FLAC check). A song only carries one when something looks wrong.
+export type FlacVerdict = "genuine" | "lossy" | "lossy-high" | "upsampled" | "unknown";
+export type FlacUpgrade = "none" | "looking" | "none-found" | "kept";
+export interface FlacCheck { verdict: FlacVerdict; cutoffHz: number | null; note: string }
+export interface FlacFlag extends FlacCheck { upgrade: FlacUpgrade }
+export interface FlacPicture { sampleRate: number; seconds: number; columns: number; rows: number; data: string }
+export interface FlacSummary {
+  on: boolean; action: "replace" | "mark";
+  scan: { running: boolean; done: number; total: number };
+  counts: { checked: number; genuine: number; flagged: number; unknown: number; unchecked: number };
+  flagged: { trackId: string; title: string; artist: string; albumId: string; album: string; cover: string | null; check: FlacCheck; upgrade: FlacUpgrade }[];
 }
 
 export type StageName = "setup" | "waiting" | "paused" | "searching" | "found" | "importing" | "checking" | "retrying";
@@ -223,6 +237,13 @@ export const api = {
   scrobbling: () => call<Scrobbling>("/api/scrobbling"),
   activity: () => call<Activity>("/api/activity"),
   preferences: () => call<Preferences>("/api/preferences"),
+  flacCheck: () => call<FlacSummary>("/api/flac-check"),
+  setFlacCheck: (patch: { on?: boolean; action?: "replace" | "mark" }) => call<FlacSummary>("/api/flac-check", { method: "PATCH", body: JSON.stringify(patch) }),
+  scanLibrary: () => call<FlacSummary>("/api/flac-check/scan", { method: "POST" }),
+  stopScan: () => call<FlacSummary>("/api/flac-check/scan", { method: "DELETE" }),
+  songCheck: (trackId: string) => call<{ check: FlacCheck; picture: FlacPicture; upgrade: FlacUpgrade }>(`/api/tracks/${seg(trackId)}/flac-check`),
+  findBetter: (trackId: string) => call<unknown>(`/api/tracks/${seg(trackId)}/flac-check/better`, { method: "POST" }),
+  keepCopy: (trackId: string) => call<unknown>(`/api/tracks/${seg(trackId)}/flac-check/keep`, { method: "POST" }),
   setPreferences: (patch: Partial<Preferences>) =>
     call<Preferences>("/api/preferences", { method: "PATCH", body: JSON.stringify(patch) }),
   copies: (albumId: string, fresh = false) => call<Copies>(`/api/albums/${seg(albumId)}/copies${fresh ? "?fresh=1" : ""}`),
