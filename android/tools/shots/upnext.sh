@@ -22,12 +22,13 @@ cmd signin 7
 cmd vis:off 1
 cmd play:stars 4
 cmd player:open 3
-adb shell input swipe 540 1900 540 500 400
+# Scroll down to Up next: start on its first row, below the artwork's own swipe gestures.
+adb shell input swipe 540 2250 540 900 900
 sleep 2
-adb logcat -c
-adb shell input swipe 540 1500 540 1400 300
-sleep 2
+adb shell input swipe 540 2000 540 1200 900
+sleep 3
 shot up-next-1-before
+echo "rows logged: $(adb logcat -d -s LodestarUpNext:D | grep -c 'now=')" >> "$R"
 
 for round in 1 2; do
   before="$(rows)"
