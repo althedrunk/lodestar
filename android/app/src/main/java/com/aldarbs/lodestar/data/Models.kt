@@ -29,6 +29,8 @@ data class Track(
     val state: String? = null,
     val quality: Quality? = null,
     val stage: TrackStage? = null,
+    // dB to play it at for even volume (the server measures every song).
+    val gain: Double? = null,
 ) {
     val ready get() = state == "ready"
 }

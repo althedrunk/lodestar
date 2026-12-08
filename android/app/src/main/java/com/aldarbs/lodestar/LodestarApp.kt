@@ -60,7 +60,7 @@ class Graph(private val app: Application) {
     val downloads = Downloads(app, store)
     val plays = PlayLog(store)
     val library = Library(api, downloads, scope, ::say)
-    val player = PlayerHub(app, api, http, downloads, plays, scope, ::say)
+    val player = PlayerHub(app, api, http, downloads, plays, store.evenVolume, scope, ::say)
     val updater = Updater(api, http, scope, ::say)
 
     // On launch: with a saved session, check it's still good. Without a signal, carry on as

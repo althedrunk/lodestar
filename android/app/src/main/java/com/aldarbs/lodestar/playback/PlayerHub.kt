@@ -2,6 +2,7 @@
 // wraps it in a media session, which gives background play, the notification, the lock screen,
 // headphones and Bluetooth controls. 30-second previews of songs you don't have play here too,
 // so they show in the bar; when one ends, the bar goes back to your song where you left it.
+// Even volume turns each song down by the amount the server measured, so they all match.
 package com.aldarbs.lodestar.playback
 
 import android.content.ComponentName
@@ -64,6 +65,7 @@ class PlayerHub(
     http: OkHttpClient,
     private val downloads: Downloads,
     private val plays: PlayLog,
+    private val evenVolume: StateFlow<Boolean>,
     private val scope: CoroutineScope,
     private val say: (String) -> Unit,
 ) {
@@ -114,6 +116,7 @@ class PlayerHub(
             override fun onEvents(player: Player, events: Player.Events) = publish()
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                applyLevel()
                 if (previewTrack != null) return
                 startedAt = System.currentTimeMillis() / 1000
                 reported = false
@@ -143,7 +146,19 @@ class PlayerHub(
                 say(if (track != null) "Couldn't play ${track.title}" else "Couldn't play that song")
             }
         })
+        // Turning even volume on or off applies to the song that's playing straight away.
+        scope.launch { evenVolume.collect { applyLevel() } }
     }
+
+    // The player's own volume (under the phone's): full, or turned down by the song's gain. It
+    // only turns down, never up, so nothing can distort. Songs without a level (previews, older
+    // downloads) use the middle of what's queued.
+    private fun applyLevel() {
+        val gain = if (!evenVolume.value) 0.0 else ((previewTrack ?: currentSong())?.gain ?: typicalGain() ?: 0.0)
+        exo.volume = Math.pow(10.0, gain / 20).coerceAtMost(1.0).toFloat()
+    }
+
+    private fun typicalGain(): Double? = queue.mapNotNull { it.gain }.sorted().let { if (it.isEmpty()) null else it[it.size / 2] }
 
     // Binds to PlaybackService so it runs (and can keep playing in the background).
     private fun connect() {

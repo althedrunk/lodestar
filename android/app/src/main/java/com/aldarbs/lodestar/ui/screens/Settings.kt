@@ -150,6 +150,29 @@ fun SettingsScreen(graph: Graph, activity: Activity) {
         }
 
         item {
+            Heading("Sound")
+            Card {
+            val even by graph.store.evenVolume.collectAsStateWithLifecycle()
+            Text("Even volume", style = Type.bodyStrong, color = c.ink, modifier = Modifier.padding(horizontal = 20.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (even) "Every song plays at the same loudness, so you don't have to keep changing the volume." else "Songs play as loud as they were made.",
+                style = Type.small, color = c.muted, modifier = Modifier.padding(horizontal = 20.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((value, label) in listOf(true to "On", false to "Off")) {
+                    Choice(label, even == value, Modifier.weight(1f)) { graph.store.setEvenVolume(value) }
+                }
+            }
+            Text(
+                "This phone only. Loud songs are turned down to match the rest, so you may want the volume a little higher.",
+                style = Type.small, color = c.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            )
+            }
+        }
+
+        item {
             Heading("Downloads")
             Card {
             val dl by graph.downloads.state.collectAsStateWithLifecycle()

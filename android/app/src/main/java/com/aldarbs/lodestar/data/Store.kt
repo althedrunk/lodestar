@@ -45,6 +45,15 @@ class Store(context: Context) {
         _visualiser.value = style
     }
 
+    // Even volume: every song at the same loudness. This phone only, on unless turned off.
+    private val _evenVolume = MutableStateFlow(prefs.getBoolean("evenVolume", true))
+    val evenVolume: StateFlow<Boolean> = _evenVolume.asStateFlow()
+
+    fun setEvenVolume(on: Boolean) {
+        prefs.edit { putBoolean("evenVolume", on) }
+        _evenVolume.value = on
+    }
+
     private val _look = MutableStateFlow(Look(prefs.getString("theme", "night")!!, prefs.getString("accent", "polar")!!))
     val look: StateFlow<Look> = _look.asStateFlow()
 
