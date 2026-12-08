@@ -19,6 +19,7 @@ import * as connections from "./connections.ts";
 import { HistoryError, historyTotals, importLastfm, importListenBrainz, importSpotify, listHistoryImports, recordOwnPlay, removeHistoryImport } from "./history.ts";
 import { stats } from "./stats.ts";
 import { spotlights } from "./spotlight.ts";
+import { notePlaying, playGain, typicalGain } from "./level.ts";
 import { discover, layout as discoverLayout, saveLayout as saveDiscoverLayout } from "./discover.ts";
 import { expiredPage, latestApp, linkWorks, newDownloadLink, sendApk } from "./phoneapp.ts";
 import { all, get, now, run, transaction, type AlbumRow, type TrackRow } from "./db.ts";
@@ -36,6 +37,7 @@ const MIME: Record<string, string> = {
 interface FileRow {
   track_id: string; path: string; format: string | null; bitrate: number | null; sample_rate: number | null; bit_depth: number | null; size: number | null;
   fc_verdict: string | null; fc_cutoff: number | null; fc_note: string | null; fc_upgrade: number;
+  rg_gain: number | null; rg_peak: number | null;
 }
 
 function trackView(t: TrackRow, album?: AlbumRow) {
@@ -49,6 +51,8 @@ function trackView(t: TrackRow, album?: AlbumRow) {
     state: star || file ? trackState(t.id) : null,
     stage: !file && star && !star.removed_at ? stageView(t.album_id) : null,
     quality: file ? { format: file.format, bitrate: file.bitrate, sampleRate: file.sample_rate, bitDepth: file.bit_depth } : null,
+    // dB to play it at for even volume; songs not measured yet get your library's typical level.
+    gain: file ? playGain(file.rg_gain, file.rg_peak) ?? typicalGain() : null,
     // The FLAC check, only when it found something.
     check: file && suspicious(file.fc_verdict) ? { ...checkView(file)!, upgrade: upgradeName(file.fc_upgrade) } : null,
   };
@@ -256,6 +260,7 @@ function listenFor(trackId: string, startedAt?: number): scrobbling.Listen | nul
 app.post("/api/tracks/:id/now-playing", (c) => {
   const listen = listenFor(deezer.dzId(c.req.param("id")));
   const user = actingUser(c);
+  notePlaying(listen?.durationS ?? null);
   if (listen && user) scrobbling.nowPlaying(user.id, listen);
   return c.json({ ok: true });
 });

@@ -340,11 +340,14 @@ export async function keepStarred(grab: GrabRow, dir: string, takeOver = false):
   transaction(() => {
     for (const [trackId, file] of keep) {
       run(
-        `INSERT INTO files (track_id, path, dysk_path, grab_id, format, bitrate, sample_rate, bit_depth, size, added_at, checked_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO files (track_id, path, dysk_path, grab_id, format, bitrate, sample_rate, bit_depth, size, added_at, checked_at,
+           rg_gain, rg_peak, rg_source, rg_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(track_id) DO NOTHING`,
         trackId, file.path, file.entry.path, grab.id, file.format, file.bitrate, file.sampleRate, file.bitDepth,
         file.entry.size ?? null, now(), now(),
+        // A ReplayGain tag settles the song's level now; otherwise level.ts measures it later.
+        file.rgGain, file.rgGain != null ? file.rgPeak : null, file.rgGain != null ? "tag" : null, file.rgGain != null ? now() : null,
       );
       const check = checks.get(trackId);
       if (check) saveCheck(trackId, check, wantsBetter(check.verdict, grab.id) ? 1 : 0);

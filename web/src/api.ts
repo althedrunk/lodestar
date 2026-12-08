@@ -8,6 +8,7 @@ export interface Track {
   id: string; title: string; artist: string; artistId: string | null; disc: number; number: number;
   durationS: number | null; albumId: string; album?: string; albumTrackCount: number | null; cover: string | null;
   starred: boolean; starredAt: number | null; state: TrackState; quality: Quality | null;
+  gain?: number | null;   // dB to play it at for even volume
   stage?: TrackStage | null;
   check?: FlacFlag | null;
 }

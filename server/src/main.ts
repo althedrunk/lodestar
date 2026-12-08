@@ -8,6 +8,7 @@ import { retryWaiting } from "./scrobble.ts";
 import { startImportScanner } from "./imports.ts";
 import { markInterruptedImports } from "./history.ts";
 import { startWorker } from "./worker.ts";
+import { startLevelling } from "./level.ts";
 
 const server = serve({ fetch: app.fetch, port: config.port }, ({ port }) => {
   log.info(`Lodestar listening on ${port}`);
@@ -17,6 +18,8 @@ startWorker();
 markInterruptedImports();
 // NZBs added straight to Lodestar's category in InfiniDysk are picked up every minute.
 startImportScanner();
+// Volume levelling measures starred songs without a ReplayGain tag, one at a time.
+startLevelling();
 // Scrobbles that a service couldn't take are tried again every five minutes.
 setInterval(() => void retryWaiting().catch((e) => log.warn(`Scrobble retry: ${String(e)}`)), 5 * 60_000);
 

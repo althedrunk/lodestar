@@ -24,6 +24,8 @@ export interface AudioFile {
   bitrate: number | null;
   sampleRate: number | null;
   bitDepth: number | null;
+  rgGain: number | null;   // ReplayGain track gain (dB) and peak, when the file is tagged
+  rgPeak: number | null;
 }
 
 function withTimeout<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
@@ -39,6 +41,7 @@ export async function readFileInfo(entry: Entry): Promise<AudioFile> {
   const info: AudioFile = {
     entry, path: filePath, title: null, artist: null, album: null, disc: null, number: null, durationS: null,
     format: ext === "m4a" || ext === "alac" ? "m4a" : ext, bitrate: null, sampleRate: null, bitDepth: null,
+    rgGain: null, rgPeak: null,
   };
   try {
     const meta = await withTimeout(
@@ -55,6 +58,8 @@ export async function readFileInfo(entry: Entry): Promise<AudioFile> {
     info.sampleRate = meta.format.sampleRate ?? null;
     info.bitDepth = meta.format.bitsPerSample ?? null;
     if (meta.format.lossless && ext !== "flac") info.format = ext;
+    info.rgGain = meta.common.replayGainTrackGain?.dB ?? null;
+    info.rgPeak = meta.common.replayGainTrackPeak?.ratio ?? null;
   } catch (error) {
     log.warn(`Couldn't read tags of ${entry.path}: ${message(error)}`);
   }

@@ -1,4 +1,4 @@
-// Preferences kept on this device: look, page animations, EQ and visualiser. (Headphones and screens
+// Preferences kept on this device: look, page animations, EQ, even volume and visualiser. (Headphones and screens
 // differ between devices, so these aren't synced.)
 import { useSyncExternalStore } from "react";
 
@@ -32,6 +32,7 @@ export interface Prefs {
   tint: boolean;
   animations: boolean;
   eq: { on: boolean; preset: string; gains: number[] };
+  level: boolean;   // even volume: every song at the same loudness
   visualiser: VisualiserChoice;
   sidebar: "full" | "mini";
 }
@@ -39,7 +40,7 @@ export interface Prefs {
 const KEY = "lodestar.prefs";
 const DEFAULTS: Prefs = {
   theme: "night", accent: "polar", tint: false, animations: true,
-  eq: { on: false, preset: "Flat", gains: [...PRESETS.Flat] }, visualiser: "aurora", sidebar: "full",
+  eq: { on: false, preset: "Flat", gains: [...PRESETS.Flat] }, level: true, visualiser: "aurora", sidebar: "full",
 };
 
 function load(): Prefs {

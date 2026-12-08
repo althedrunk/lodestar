@@ -257,6 +257,15 @@ if (!(db.prepare("PRAGMA table_info(files)").all() as Array<{ name: string }>).s
     ALTER TABLE files ADD COLUMN fc_upgrade INTEGER NOT NULL DEFAULT 0;`);
 }
 
+// Volume levelling (see level.ts): the song's gain in dB to reach the reference level, its
+// peak (1.0 = full scale), where they came from ("tag" or "measured"), and when it was looked at.
+if (!(db.prepare("PRAGMA table_info(files)").all() as Array<{ name: string }>).some((c) => c.name === "rg_gain")) {
+  db.exec(`ALTER TABLE files ADD COLUMN rg_gain REAL;
+    ALTER TABLE files ADD COLUMN rg_peak REAL;
+    ALTER TABLE files ADD COLUMN rg_source TEXT;
+    ALTER TABLE files ADD COLUMN rg_at INTEGER;`);
+}
+
 // Imports can wait for you to choose which of their songs to keep.
 if (!(db.prepare("PRAGMA table_info(imports)").all() as Array<{ name: string }>).some((c) => c.name === "songs")) {
   db.exec("ALTER TABLE imports ADD COLUMN songs TEXT");

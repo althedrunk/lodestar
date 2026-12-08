@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { createPortal } from "react-dom";
 import qrcode from "qrcode-generator";
 import { api, type AppRelease, type DiscoverSectionId, type Preferences, type QualityChoice, type Scrobbling } from "../api.ts";
-import { applyEq } from "../audiofx.ts";
+import { applyEq, applyLevel } from "../audiofx.ts";
 import { ConnectionsSettings } from "../connections.tsx";
 import { FlacSettings } from "../flaccheck.tsx";
 import { Segmented, Switch } from "../components.tsx";
@@ -239,6 +239,9 @@ function SoundSettings() {
 
   return (
     <Block id="sound" title="Sound" intro="Saved on this device, so each pair of headphones or speakers can sound its best.">
+      <Row title="Even volume" detail={prefs.level ? "Every song plays at the same loudness, so you don't have to keep changing the volume" : "Off. Songs play as loud as they were made"}>
+        <Switch on={prefs.level} label="Even volume" onChange={(level) => { setPrefs({ level }); applyLevel(); }} />
+      </Row>
       <Row title="Equaliser" detail={eq.on ? `${eq.preset} · applies to everything you play` : "Off"}>
         <Switch on={eq.on} label="Equaliser" onChange={(on) => setEq({ on })} />
       </Row>

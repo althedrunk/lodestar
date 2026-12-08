@@ -7,7 +7,7 @@ import { api, type Track } from "./api.ts";
 import { coverAt } from "./format.ts";
 import { toast } from "./toast.ts";
 import { audio } from "./media.ts";
-import { wakeAudio } from "./audiofx.ts";
+import { setSongGain, setUserVolume, wakeAudio } from "./audiofx.ts";
 
 export type Repeat = "off" | "all" | "one";
 
@@ -46,7 +46,7 @@ let state: PlayerState = {
   queue: [], order: [], pos: 0, playing: false, loading: false, time: 0, duration: 0,
   shuffle: false, repeat: "off", volume: stored("lodestar.volume", 0.8), muted: false, preview: null,
 };
-audio.volume = state.volume;
+setUserVolume(state.volume);
 
 const listeners = new Set<() => void>();
 function set(patch: Partial<PlayerState>) {
@@ -94,6 +94,7 @@ function load(pos: number, autoplay = true) {
   startedAt = Math.floor(Date.now() / 1000);
   if (autoplay) wakeAudio();
   set({ pos, time: 0, duration: track.durationS ?? 0, loading: autoplay, playing: autoplay });
+  setSongGain(track.gain ?? null);
   audio.src = api.streamUrl(track.id);
   if (autoplay) audio.play().catch(playFailed);
   showOnLockScreen(track);
@@ -135,6 +136,8 @@ export function playPreview(song: PreviewSong) {
   };
   wakeAudio();
   set({ preview: track, time: 0, duration: 30, loading: true, playing: true });
+  // Previews aren't measured: they play at the level typical of your own songs.
+  setSongGain(typicalGain());
   audio.src = `/api/preview/${encodeURIComponent(song.id)}`;
   audio.play().catch(playFailed);
   showOnLockScreen(track);
@@ -154,6 +157,7 @@ export function endPreview(resume = false) {
     return;
   }
   set({ preview: null, time: back.time, duration: main.durationS ?? 0, playing: resume, loading: resume });
+  setSongGain(main.gain ?? null);
   audio.src = api.streamUrl(main.id);
   audio.currentTime = back.time;
   if (resume) audio.play().catch(playFailed);
@@ -204,10 +208,16 @@ export function seek(seconds: number) {
 
 export function setVolume(volume: number) {
   const v = Math.min(1, Math.max(0, volume));
-  audio.volume = v;
+  setUserVolume(v);
   audio.muted = false;
   set({ volume: v, muted: false });
   try { localStorage.setItem("lodestar.volume", String(v)); } catch { /* private mode */ }
+}
+
+// The middle of the gains in your queue, for songs Lodestar hasn't measured (previews).
+function typicalGain(): number | null {
+  const gains = state.queue.map((t) => t.gain).filter((g): g is number => typeof g === "number").sort((a, b) => a - b);
+  return gains.length ? gains[Math.floor(gains.length / 2)]! : null;
 }
 
 export function toggleMute() {
