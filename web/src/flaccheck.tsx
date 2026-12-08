@@ -45,6 +45,18 @@ export function FlacMark({ song, verdict, upgrade }: { song: FlacSong; verdict: 
   );
 }
 
+// The quality badge in the players. On a FLAC it opens the FLAC check, graph and all.
+export function QualityBadge({ song, format, text, title }: { song: FlacSong; format: string | null | undefined; text: string; title: string }) {
+  const [open, setOpen] = useState(false);
+  if (format?.toLowerCase() !== "flac" || !song.albumId) return <span className="badge" title={title}>{text}</span>;
+  return (
+    <>
+      <button type="button" className="badge badge-button" title={`${title}. Click for the FLAC check.`} onClick={(event) => { event.stopPropagation(); setOpen(true); }}>{text}</button>
+      {open && <FlacSheet song={song} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
 // Dark to bright, through the accent's blue: quiet is dark, loud is light.
 function colour(v: number): [number, number, number] {
   const stops: Array<[number, [number, number, number]]> = [
@@ -234,7 +246,7 @@ export function FlacSettings({ Row }: { Row: (p: { title: string; detail?: React
           </div>
         ))}
       </section>
-      <p className="set-note">Only FLACs are checked. It catches FLACs made from MP3s up to 320k, and hi-res files made from CD copies. FLACs made from very high-quality MP3 (V0) or AAC files can look genuine, and it never deletes anything on its own.</p>
+      <p className="set-note">To see any song's graph, play it and click its FLAC badge in the player. Only FLACs are checked. It catches FLACs made from MP3s up to 320k, and hi-res files made from CD copies. FLACs made from very high-quality MP3 (V0) or AAC files can look genuine, and it never deletes anything on its own.</p>
       {open && <FlacSheet song={{ id: open.trackId, title: open.title, artist: open.artist, albumId: open.albumId }}
         onClose={() => { setOpen(null); void api.flacCheck().then(setData, () => {}); }} />}
     </>

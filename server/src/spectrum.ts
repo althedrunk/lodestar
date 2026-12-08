@@ -25,9 +25,16 @@ const ROWS = 160;
 // Decodes a slice of a FLAC file to samples (mono, -1..1).
 async function decodeSlice(path: string, durationS: number | null): Promise<{ samples: Float32Array; sampleRate: number }> {
   const start = !durationS || durationS < SLICE_S + 10 ? 0 : Math.floor(Math.min(durationS * 0.35, durationS - SLICE_S - 5));
-  const args = ["-d", "-c", "-s", `--skip=${fmt(start)}`, `--until=+${fmt(SLICE_S)}`, path];
-  const wav = await run("flac", args, 64 * 1024 * 1024, 90_000);
-  return readWav(wav);
+  // A song shorter than the slice (a skit, an intro) is decoded whole.
+  const whole = ["-d", "-c", "-s", path];
+  if (durationS && durationS <= SLICE_S + 1) return readWav(await run("flac", whole, 64 * 1024 * 1024, 90_000));
+  try {
+    return readWav(await run("flac", ["-d", "-c", "-s", `--skip=${fmt(start)}`, `--until=+${fmt(SLICE_S)}`, path], 64 * 1024 * 1024, 90_000));
+  } catch (error) {
+    // The song was shorter than its listing said.
+    if (/after end of input|more samples than in stream/i.test(String((error as Error).message))) return readWav(await run("flac", whole, 64 * 1024 * 1024, 90_000));
+    throw error;
+  }
 }
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String((s % 60).toFixed(2)).padStart(5, "0")}`;
@@ -154,6 +161,11 @@ export function judge(frames: Float64Array[], sampleRate: number): Check {
     for (let k = bin(from); k <= bin(to); k++) m = Math.max(m, level[k]);
     return m;
   };
+  // The typical level over a range, so a stray spike near the top can't hide a dead band.
+  const median = (from: number, to: number) => {
+    const v = level.slice(bin(from), bin(to) + 1).sort((a, b) => a - b);
+    return v.length ? v[Math.floor(v.length / 2)] : -200;
+  };
   const nyquist = sampleRate / 2;
   const ref = mean(1000, 6000);
   if (!frames.length || ref < -75) return { verdict: "unknown", cutoffHz: null, sampleRate, note: "Too quiet to tell" };
@@ -178,7 +190,11 @@ export function judge(frames: Float64Array[], sampleRate: number): Check {
   if (shelf && best.at < 19000) {
     return { verdict: "lossy", cutoffHz: Math.round(best.at), sampleRate, note: `Sound stops sharply at ${khz(best.at)}, typical of an MP3 or AAC made into a FLAC` };
   }
-  if (shelf && best.at < 20700) {
+  // Near CD's limit a real master can roll off sharply too (about 20.6 kHz in tests), but keeps
+  // a faint noise floor above it (66-78 dB down). 320k MP3s stop lower (about 20.0-20.5 kHz)
+  // and usually leave near-silence above (88-100 dB down). Either sign will do.
+  const deep = best.at ? median(best.at + 300, Math.min(nyquist, 22050) - 300) - ref : 0;
+  if (shelf && best.at < 20700 && (best.at < 20300 || deep <= -85)) {
     return { verdict: "lossy-high", cutoffHz: Math.round(best.at), sampleRate, note: `Sound stops sharply at ${khz(best.at)}, typical of a high-quality MP3 or AAC made into a FLAC` };
   }
   // Hi-res: real hi-res has sound above CD's limit; one made from a CD stops there.

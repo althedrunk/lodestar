@@ -5,6 +5,7 @@ import { api } from "./api.ts";
 import { ActivityPanel } from "./activity.tsx";
 import { Cover, SeekBar } from "./components.tsx";
 import { duration, plural, qualityLabel } from "./format.ts";
+import { QualityBadge } from "./flaccheck.tsx";
 import * as I from "./icons.tsx";
 import { setTrackStar, useLibrary } from "./library.ts";
 import { setPrefs, usePrefs } from "./prefs.ts";
@@ -228,7 +229,7 @@ export function PlayerBar() {
         </div>
         <div className="extras desktop-only">
           <span className="clock">{duration(shown)} / {duration(length)}</span>
-          {quality && <span className="badge" title={quality.long}>{quality.short}</span>}
+          {quality && !isPreview && <QualityBadge song={track} format={track.quality?.format} text={quality.short} title={quality.long} />}
           <button type="button" className="icon" aria-label={muted ? "Unmute" : "Mute"} onClick={toggleMute}><I.Volume muted={muted || volume === 0} /></button>
           <Link to="/settings#sound" className="icon" aria-label="Sound settings"><I.Sliders /></Link>
           <input className="volume" type="range" min={0} max={1} step={0.01} value={muted ? 0 : volume} aria-label="Volume"

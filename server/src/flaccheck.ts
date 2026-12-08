@@ -14,6 +14,15 @@ const setSetting = (key: string, value: string) =>
   run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value);
 
 export const flacCheckOn = () => setting("flac_check") !== "off";
+
+// When the rules in spectrum.ts change, songs they flagged are checked again: the library check
+// picks them up as not checked yet. 2: the high-quality rule needs a lower ceiling or a dead band.
+const RULES = "2";
+if (setting("flac_check_rules") !== RULES) {
+  run(`UPDATE files SET fc_at = NULL, fc_upgrade = CASE WHEN fc_upgrade = 3 THEN 3 ELSE 0 END
+       WHERE fc_verdict IN ('lossy-high', 'upsampled')`);
+  setSetting("flac_check_rules", RULES);
+}
 export const flacAction = (): FlacAction => setting("flac_check_action") === "mark" ? "mark" : "replace";
 
 export function saveFlacSettings(body: { on?: unknown; action?: unknown }) {
@@ -68,9 +77,11 @@ const PAUSE_MS = 1500;   // between songs, so streaming always comes first
 
 // Not checked yet, or the file couldn't be read last time (InfiniDysk may have been busy).
 const TODO = `(f.fc_at IS NULL OR (f.fc_verdict = 'unknown' AND f.fc_note LIKE 'Couldn''t read%'))`;
+// Only songs in your stars: an unstarred song's file may linger a while, but isn't yours to check.
+const STARRED = `EXISTS (SELECT 1 FROM stars s WHERE s.track_id = f.track_id AND s.removed_at IS NULL)`;
 const unchecked = () => all<{ track_id: string; path: string; grab_id: number | null; duration_s: number | null }>(
   `SELECT f.track_id, f.path, f.grab_id, t.duration_s FROM files f JOIN tracks t ON t.id = f.track_id
-   WHERE ${TODO} AND lower(f.format) = 'flac' ORDER BY f.added_at DESC`);
+   WHERE ${TODO} AND ${STARRED} AND lower(f.format) = 'flac' ORDER BY f.added_at DESC`);
 
 export function startScan(): boolean {
   if (scan.running) return false;
@@ -105,12 +116,12 @@ export function flacSummary() {
     `SELECT SUM(NOT ${TODO}) AS checked, SUM(fc_verdict = 'genuine') AS genuine,
             SUM(fc_verdict IN ('lossy', 'lossy-high', 'upsampled')) AS flagged, SUM(fc_verdict = 'unknown' AND NOT ${TODO}) AS unknown,
             SUM(${TODO}) AS unchecked
-     FROM files f WHERE lower(format) = 'flac'`)!;
+     FROM files f WHERE lower(format) = 'flac' AND ${STARRED}`)!;
   const flagged = all<{ track_id: string; title: string; artist_name: string; album_id: string; album: string; cover: string | null;
     fc_verdict: string; fc_cutoff: number | null; fc_note: string | null; fc_upgrade: number }>(
     `SELECT f.track_id, t.title, t.artist_name, t.album_id, a.title AS album, a.cover, f.fc_verdict, f.fc_cutoff, f.fc_note, f.fc_upgrade
      FROM files f JOIN tracks t ON t.id = f.track_id JOIN albums a ON a.id = t.album_id
-     WHERE f.fc_verdict IN ('lossy', 'lossy-high', 'upsampled') ORDER BY a.artist_name, a.title, t.disc, t.number`);
+     WHERE f.fc_verdict IN ('lossy', 'lossy-high', 'upsampled') AND ${STARRED} ORDER BY a.artist_name, a.title, t.disc, t.number`);
   return {
     on: flacCheckOn(), action: flacAction(),
     scan: { running: scan.running, done: scan.done, total: scan.total },

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { getAnalyser, sampleRate } from "./audiofx.ts";
 import { Cover, SeekBar } from "./components.tsx";
 import { coverAt, duration, qualityLabel } from "./format.ts";
+import { QualityBadge } from "./flaccheck.tsx";
 import * as I from "./icons.tsx";
 import { setTrackStar, useLibrary } from "./library.ts";
 import {
@@ -178,7 +179,7 @@ export function NowPlaying() {
           </div>
           <div className="np-progress">
             <SeekBar className="np-bar" time={time} length={length} scrub={scrub} setScrub={setScrub} />
-            <div className="np-times"><span>{duration(shown)}</span>{quality && <span className="badge" title={quality.long}>{quality.long}</span>}<span>{duration(length)}</span></div>
+            <div className="np-times"><span>{duration(shown)}</span>{quality && <QualityBadge song={track} format={track.quality?.format} text={quality.long} title={quality.long} />}<span>{duration(length)}</span></div>
           </div>
           <div className="np-controls">
             <button type="button" className={`icon ${shuffle ? "lit" : ""}`} aria-pressed={shuffle} aria-label="Shuffle" onClick={toggleShuffle}><I.Shuffle size={22} /></button>
