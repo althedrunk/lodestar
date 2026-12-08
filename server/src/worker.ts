@@ -12,7 +12,7 @@ import { log, message } from "./log.ts";
 import { findReleases, type Candidate } from "./sources/prowlarr.ts";
 import { findLookalikes, holdLookalikes } from "./lookalikes.ts";
 import { isAudio, matchFiles, readFileInfo } from "./tags.ts";
-import { formatRank } from "./sources/matching.ts";
+import { formatRank, sceneMp3 } from "./sources/matching.ts";
 import { checkSafely, flacCheckOn, saveCheck, wantsBetter } from "./flaccheck.ts";
 import { worthReplacing, type Check } from "./spectrum.ts";
 
@@ -113,7 +113,9 @@ export async function candidatesFor(album: AlbumRow, fresh = false): Promise<Can
   );
   const choice = qualityChoice();
   const ranked = (list: Candidate[]) => list.sort((x, y) => x.penalty - y.penalty || formatRank(x, choice) - formatRank(y, choice) || y.grabs - x.grabs);
-  if (!fresh && cached && now() - cached.searched_at < SEARCH_TTL_MS) return ranked(JSON.parse(cached.candidates));
+  // Saved lists from before the scene-name rule may still call an MP3 release FLAC.
+  const fixed = (list: Candidate[]) => list.map((c) => c.format === "flac" && sceneMp3(c.release) ? { ...c, format: "mp3" as const, hires: false } : c);
+  if (!fresh && cached && now() - cached.searched_at < SEARCH_TTL_MS) return ranked(fixed(JSON.parse(cached.candidates)));
   log.info(`Searching Usenet for ${album.artist_name} - ${album.title}`);
   setStage(album.id, "searching");
   // While searches keep failing, the failure line is refreshed rather than repeated.
@@ -177,8 +179,11 @@ async function startGrab(albumId: string): Promise<void> {
   next ??= worked.find((c) => !usedUp.has(c.guid));
   if (!next) {
     candidates ??= await candidatesFor(album);
-    const flaggedGuids = new Set(grabs.filter((g) => flaggedGrabs.has(g.id)).map((g) => g.guid));
-    next = candidates.find((c) => !usedUp.has(c.guid) && !blocked.has(c.guid) && !flaggedGuids.has(c.guid)
+    // The same release posted on another indexer holds the same files: skip it too.
+    const flagged = grabs.filter((g) => flaggedGrabs.has(g.id));
+    const flaggedGuids = new Set(flagged.map((g) => g.guid));
+    const flaggedNames = new Set(flagged.map((g) => g.release.toLowerCase()));
+    next = candidates.find((c) => !usedUp.has(c.guid) && !blocked.has(c.guid) && !flaggedGuids.has(c.guid) && !flaggedNames.has(c.release.toLowerCase())
       && (onlyBetter ? isPreferredKind(c, "lossless") : !strict || isPreferredKind(c, choice)));
   }
   candidates ??= [];

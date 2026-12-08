@@ -83,6 +83,10 @@ export function releaseMatches(release: string, artist: string, album: string): 
   return false;
 }
 
+// Scene names (Artist-Title-WEB-2016-GROUP) always say FLAC when they are; one without it is MP3.
+export const sceneMp3 = (title: string) =>
+  /-(19|20)\d\d-[a-z0-9_]+$/i.test(title.trim()) && !/\s[-–]\s/.test(title) && !/\bflac\b|lossless|24\s*bit/i.test(title);
+
 export interface FormatGuess { format: "flac" | "mp3" | "m4a" | null; bitrate: number | null; hires?: boolean }
 
 // The release name says the format most of the time; otherwise its size over the album's
@@ -100,7 +104,7 @@ export function guessFormat(title: string, size: number | null, seconds: number 
   if (/\b(aac|m4a)\b/.test(t)) return { format: "m4a", bitrate: kbps ? Math.min(kbps, 320) : null };
   // Scene names (Artist-Title-WEB-2016-GROUP) always say FLAC when they are; without it
   // they're MP3. Size can't tell here: a single's artwork and extras make it look lossless.
-  if (/-(19|20)\d\d-[a-z0-9_]+$/i.test(title.trim()) && !/\s[-–]\s/.test(title)) return { format: "mp3", bitrate: kbps ? Math.min(kbps, 320) : 320 };
+  if (sceneMp3(title)) return { format: "mp3", bitrate: kbps ? Math.min(kbps, 320) : 320 };
   if (kbps) return kbps > 500 ? { format: "flac", bitrate: null } : { format: "mp3", bitrate: Math.min(kbps, 320) };
   if (categories.includes(3040)) return { format: "flac", bitrate: null };
   return { format: null, bitrate: null };
