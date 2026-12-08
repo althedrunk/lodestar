@@ -1,0 +1,32 @@
+# Lodestar with Docker Compose. Run from the repository's top folder:
+#   cp deploy/env.example deploy/.env
+#   docker compose -f deploy/compose.yaml up -d --build
+services:
+  lodestar:
+    image: lodestar:local
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    container_name: lodestar
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - TZ=Europe/London
+    ports:
+      - "3075:3000"
+    volumes:
+      # Lodestar's own data: its database and the Android app it hands out.
+      - ./data:/data
+      # InfiniDysk's files, as they appear on this machine. Mount the parent folder of
+      # InfiniDysk's mount so it reappears in here if InfiniDysk remounts it.
+      - /mnt:/mnt:ro,rslave
+    mem_limit: 256m
+    memswap_limit: 256m
+    # If InfiniDysk and Prowlarr run in Docker on this machine, put Lodestar on their network
+    # so it can reach them by container name:
+    # networks:
+    #   - media
+
+# networks:
+#   media:
+#     external: true

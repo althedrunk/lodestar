@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="night">#0B0D14</color>
+    <color name="mark">#EDEFF5</color>
+    <color name="polar">#8CC8FF</color>
+
+    <!-- The window behind the app while it starts: the night background, no title bar. -->
+    <style name="Theme.Lodestar" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/night</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

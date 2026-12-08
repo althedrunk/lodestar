@@ -1,0 +1,67 @@
+# Lodestar API
+
+The website and the Android app use the same API. Every route except `/api/health`, `/api/setup`, `/api/register` and `POST /api/session` needs either the website's session cookie or `Authorization: Bearer <LODESTAR_TOKEN>` (or `?token=` for players). `LODESTAR_TOKEN` is set in `.env` and is meant for scripts.
+
+Sign-in: the first visit creates the only account (`POST /api/register`); sign-up then closes. Sessions last 180 days. Ten wrong passwords from one address pause sign-in from that address for 15 minutes.
+
+## Music, library and playback
+
+| Route | |
+|---|---|
+| `GET /api/setup` | whether the first account still needs creating |
+| `POST /api/register` | create the first account: `{ name, username, password }` |
+| `POST /api/session` | sign in with `{ username, password }`; `GET` says who's signed in, `DELETE` signs out |
+| `GET /api/home` | the album to jump back into, recent stars, most played |
+| `GET /api/discover` | Discover: new releases from your artists, songs picked for you, similar artists and the albums chart, in the sections and order saved in preferences (`discover`) |
+| `GET /api/preview/:id` | a song's 30-second preview, passed through from Deezer |
+| `GET /api/app/latest` | the newest Android app: `{ versionCode, versionName, size, sha256, at }`, or 404 |
+| `GET /api/app/apk` | that app's APK |
+| `GET /api/search?q=` | songs, albums and artists |
+| `GET /api/albums/:id` | an album with each song's star and state |
+| `GET /api/artists/:id` | top songs and albums |
+| `POST /api/tracks/:id/star` | star a song |
+| `POST /api/albums/:id/star` | star every song on an album |
+| `DELETE /api/tracks/:id/star` | unstar a song |
+| `DELETE /api/albums/:id/star` | unstar a whole album |
+| `POST /api/tracks/:id/now-playing` | tell scrobbling services what's playing |
+| `POST /api/tracks/:id/played` | count a listen and scrobble it (sent at half the song, or four minutes) |
+| `GET /api/library` | your starred songs: `ready`, `finding` (with its current `stage`) or `not-found` |
+| `GET /api/albums/:id/copies` | every copy found for an album (`?fresh=1` searches again), with the one in use, failed and blocked ones |
+| `POST /api/albums/:id/copies/:copy/use` | use that copy instead (lets the current one go); `.../block` blocks it, `DELETE .../block` unblocks |
+| `POST /api/albums/:id/nzb` | your own NZB for an album (file as the body, name in `X-Filename`); once it's in, the starred songs it holds take over from the copy you had |
+| `GET /api/imports` | imports from the last 30 days, plus any still working or waiting on you |
+| `POST /api/imports/nzb` | an NZB without an album: Lodestar works out which album it is |
+| `GET /api/imports` → `lookalikes` | files held back because they run the same length as a starred song still waiting; answer with `POST /api/lookalikes/:id/yes` (link it) or `.../no` (let it go) |
+| `POST /api/imports/:id/adopt` | `{ albumId, tracks? }`: say which album an import is, and optionally which of its songs to keep (fills the songs that have no file yet; if it holds nothing new, its songs take over); `.../ignore` ignores it, `DELETE` removes it from InfiniDysk |
+| `POST /api/albums/:id/look-again` | search again now for an album nothing was found for |
+| `GET /api/activity` | albums being made ready, ones waiting to retry, how many imports need you, and a running log |
+| `GET /api/preferences` | server-wide choices; `PATCH` with `{ quality: "lossless" \| "hires" \| "compact", fallback: "next-best" \| "wait", discover: [{ id, on }] }` (Discover sections in order: new, picks, similar, charts) |
+| `PATCH /api/me` | change your name; `POST /api/me/password` changes your password |
+| `GET /api/scrobbling` | Last.fm and ListenBrainz connections (connect with `POST /api/scrobbling/listenbrainz` or `/lastfm/start`) |
+| `GET /api/art/:kind/:hash/:size` | album and artist artwork, passed through from Deezer so browsers only talk to Lodestar |
+| `GET /api/tracks/:id/stream` | the audio, with seeking |
+| `GET /api/status` | what the worker is doing |
+
+## Listening history and Stats
+
+History brought in from other services counts for Stats only; it never stars anything. A listen from another service starting within five minutes of the same song counts once, and importing the same file twice adds nothing.
+
+| Route | |
+|---|---|
+| `GET /api/history` | imports, totals per source, and the connected accounts' names |
+| `POST /api/history/spotify` | the zip or a JSON file as the body, `X-Filename` header |
+| `POST /api/history/lastfm` | `{ user, apiKey }`, either left out to use the scrobbling connection |
+| `POST /api/history/listenbrainz` | `{ user }` |
+| `DELETE /api/history/:id` | takes an import's listens back out |
+| `GET /api/stats?period=30d\|year\|2024\|all&tz=Europe/London` | everything on the Stats page |
+
+## Setup and connections
+
+Keys never go back to the browser: it only sees that one is saved and its last four characters. Details saved in the browser win over `.env`, which stays as a fallback.
+
+| Route | |
+|---|---|
+| `GET /api/setup` | whether an account and the two connections still need setting up (no sign-in needed) |
+| `GET /api/connections` | addresses, folder, category, and which keys are saved |
+| `POST /api/connections/:kind/test` | test `infinidysk` or `prowlarr` details without saving; a blank key means the saved one |
+| `PUT /api/connections/:kind` | test, then save if it works |

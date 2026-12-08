@@ -1,0 +1,162 @@
+// The server's replies, as the website sees them (web/src/api.ts). Fields the app doesn't use
+// are left out; unknown ones are ignored, so the server can grow without breaking the app.
+package com.aldarbs.lodestar.data
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+
+@Serializable
+data class Quality(val format: String? = null, val bitrate: Int? = null, val sampleRate: Int? = null, val bitDepth: Int? = null)
+
+@Serializable
+data class TrackStage(val stage: String, val format: String? = null, val hires: Boolean = false, val progress: Double? = null)
+
+@Serializable
+data class Track(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val artistId: String? = null,
+    val disc: Int = 1,
+    val number: Int = 0,
+    val durationS: Int? = null,
+    val albumId: String = "",
+    val album: String? = null,
+    val albumTrackCount: Int? = null,
+    val cover: String? = null,
+    val starred: Boolean = false,
+    val starredAt: Long? = null,
+    val state: String? = null,
+    val quality: Quality? = null,
+    val stage: TrackStage? = null,
+) {
+    val ready get() = state == "ready"
+}
+
+@Serializable
+data class Album(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val artistId: String? = null,
+    val type: String? = null,
+    val year: Int? = null,
+    val cover: String? = null,
+    val trackCount: Int? = null,
+    val durationS: Int? = null,
+)
+
+@Serializable
+data class Waiting(val note: String? = null, val retryAt: Long = 0)
+
+@Serializable
+data class AlbumDetail(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val artistId: String? = null,
+    val type: String? = null,
+    val year: Int? = null,
+    val cover: String? = null,
+    val trackCount: Int? = null,
+    val durationS: Int? = null,
+    val tracks: List<Track> = emptyList(),
+    val waiting: Waiting? = null,
+)
+
+@Serializable
+data class JumpBackIn(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val year: Int? = null,
+    val cover: String? = null,
+    val trackCount: Int? = null,
+    val starred: List<Track> = emptyList(),
+)
+
+// One entry of "Recently starred": a whole album, some of its songs, or a single song.
+@Serializable
+data class StarredItem(
+    val kind: String,
+    val id: String,
+    val title: String,
+    val artist: String,
+    val cover: String? = null,
+    val albumId: String? = null,
+    val songs: Int? = null,
+)
+
+@Serializable
+data class Home(val jumpBackIn: JumpBackIn? = null, val recentlyStarred: List<StarredItem> = emptyList(), val onRepeat: List<Track> = emptyList())
+
+@Serializable
+data class AlbumRef(val id: String, val title: String, val cover: String? = null)
+
+@Serializable
+data class SearchTrack(val id: String, val title: String, val artist: String, val durationS: Int? = null, val starred: Boolean = false, val album: AlbumRef? = null)
+
+@Serializable
+data class SearchAlbum(val id: String, val title: String, val artist: String, val type: String? = null, val cover: String? = null, val trackCount: Int? = null)
+
+@Serializable
+data class SearchArtist(val id: String, val name: String, val picture: String? = null)
+
+@Serializable
+data class SearchResults(val tracks: List<SearchTrack> = emptyList(), val albums: List<SearchAlbum> = emptyList(), val artists: List<SearchArtist> = emptyList())
+
+@Serializable
+data class ArtistTop(val id: String, val title: String, val durationS: Int? = null, val album: AlbumRef? = null)
+
+@Serializable
+data class ArtistAlbum(val id: String, val title: String, val type: String? = null, val year: Int? = null, val cover: String? = null)
+
+@Serializable
+data class ArtistDetail(val id: String, val name: String, val picture: String? = null, val top: List<ArtistTop> = emptyList(), val albums: List<ArtistAlbum> = emptyList())
+
+@Serializable
+data class LibraryReply(val tracks: List<Track> = emptyList())
+
+@Serializable
+data class User(val name: String, val username: String)
+
+@Serializable
+data class SessionReply(val user: User? = null)
+
+@Serializable
+data class DiscoverLayoutItem(val id: String, val on: Boolean)
+
+@Serializable
+data class Preferences(val quality: String = "lossless", val fallback: String = "next-best", val discover: List<DiscoverLayoutItem> = emptyList())
+
+@Serializable
+data class DiscoverSectionRaw(val id: String, val items: JsonArray = JsonArray(emptyList()))
+
+@Serializable
+data class DiscoverReply(val day: String = "", val sections: List<DiscoverSectionRaw> = emptyList())
+
+@Serializable
+data class DiscoverRelease(val id: String, val title: String, val type: String? = null, val cover: String? = null, val released: String = "", val artist: String, val artistId: String = "")
+
+@Serializable
+data class DiscoverSong(val id: String, val title: String, val artist: String, val artistId: String = "", val durationS: Int? = null, val album: AlbumRef? = null, val because: String = "")
+
+@Serializable
+data class DiscoverArtist(val id: String, val name: String, val picture: String? = null, val because: String = "")
+
+@Serializable
+data class ChartAlbum(val position: Int, val id: String, val title: String, val artist: String, val artistId: String = "", val cover: String? = null)
+
+@Serializable
+data class AppRelease(val versionCode: Int, val versionName: String, val size: Long = 0, val at: Long = 0)
+
+// A song that may not be in your stars: search results, an artist's popular songs, Discover.
+data class LooseSong(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val durationS: Int?,
+    val cover: String?,
+    val albumId: String?,
+    val albumTitle: String?,
+)

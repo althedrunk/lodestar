@@ -1,0 +1,55 @@
+// What the app remembers between launches: the server, the sign-in cookie, and how it looks.
+package com.aldarbs.lodestar.data
+
+import android.content.Context
+import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+val DEFAULT_SERVER: String = com.aldarbs.lodestar.BuildConfig.DEFAULT_SERVER
+
+data class Look(val theme: String, val accent: String)
+
+class Store(context: Context) {
+    private val prefs = context.getSharedPreferences("lodestar", Context.MODE_PRIVATE)
+
+    var server: String
+        get() = prefs.getString("server", null) ?: DEFAULT_SERVER
+        set(value) = prefs.edit { putString("server", value.trimEnd('/')) }
+
+    var cookies: Set<String>
+        get() = prefs.getStringSet("cookies", emptySet()) ?: emptySet()
+        set(value) = prefs.edit { putStringSet("cookies", value) }
+
+    var userName: String?
+        get() = prefs.getString("userName", null)
+        set(value) = prefs.edit { putString("userName", value) }
+
+    // Downloads wait for Wi-Fi unless this is on.
+    var downloadOnMobile: Boolean
+        get() = prefs.getBoolean("downloadOnMobile", false)
+        set(value) = prefs.edit { putBoolean("downloadOnMobile", value) }
+
+    // Plays made with no signal, sent to your history once the server can be reached.
+    var pendingPlays: String
+        get() = prefs.getString("pendingPlays", "[]") ?: "[]"
+        set(value) = prefs.edit { putString("pendingPlays", value) }
+
+    // The full player's visualiser: aurora, spectrum, halo or off. This phone only.
+    private val _visualiser = MutableStateFlow(prefs.getString("visualiser", "aurora")!!)
+    val visualiser: StateFlow<String> = _visualiser.asStateFlow()
+
+    fun setVisualiser(style: String) {
+        prefs.edit { putString("visualiser", style) }
+        _visualiser.value = style
+    }
+
+    private val _look = MutableStateFlow(Look(prefs.getString("theme", "night")!!, prefs.getString("accent", "polar")!!))
+    val look: StateFlow<Look> = _look.asStateFlow()
+
+    fun setLook(look: Look) {
+        prefs.edit { putString("theme", look.theme); putString("accent", look.accent) }
+        _look.value = look
+    }
+}

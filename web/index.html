@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0B0D14">
+    <meta name="color-scheme" content="dark light">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <style>html{background:#0B0D14}html[data-theme=day]{background:#F3F5F9}</style>
+    <script>
+      // Apply the saved theme before anything draws, so there's no flash of the wrong one.
+      try {
+        var p = JSON.parse(localStorage.getItem("lodestar.prefs") || "{}"), r = document.documentElement;
+        var t = p.theme || "night";
+        if (t === "system") t = matchMedia("(prefers-color-scheme: light)").matches ? "day" : "night";
+        r.dataset.theme = t; r.dataset.accent = p.accent || "polar"; r.dataset.tint = p.tint ? "on" : "off"; r.dataset.animations = p.animations === false ? "off" : "on"; r.dataset.sidebar = p.sidebar === "mini" ? "mini" : "full";
+      } catch (e) {}
+    </script>
+    <title>Lodestar</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

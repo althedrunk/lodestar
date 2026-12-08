@@ -1,0 +1,188 @@
+// The app's shared parts, made once: settings, the server connection, your stars and the player.
+package com.aldarbs.lodestar
+
+import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import com.aldarbs.lodestar.data.AlbumDetail
+import com.aldarbs.lodestar.data.Api
+import com.aldarbs.lodestar.data.ApiError
+import com.aldarbs.lodestar.data.Downloads
+import com.aldarbs.lodestar.data.PlayLog
+import com.aldarbs.lodestar.data.Library
+import com.aldarbs.lodestar.data.SignedOut
+import com.aldarbs.lodestar.data.Store
+import com.aldarbs.lodestar.data.StoredCookies
+import com.aldarbs.lodestar.data.User
+import com.aldarbs.lodestar.data.buildHttp
+import com.aldarbs.lodestar.playback.PlayerHub
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+sealed interface Auth {
+    data object Checking : Auth
+    data object Out : Auth
+    data class In(val user: User?) : Auth
+}
+
+class Graph(private val app: Application) {
+    val scope = MainScope()
+    val store = Store(app)
+    val cookies = StoredCookies(store)
+    val http = buildHttp(cookies)
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+    fun say(text: String) { _messages.tryEmit(text) }
+
+    // Whether the phone has any connection; downloads and the offline library use it.
+    private val _online = MutableStateFlow(true)
+    val online: StateFlow<Boolean> = _online.asStateFlow()
+
+    // Asks the Library page to show a tab (say "saved" for Downloaded).
+    val libraryTab = MutableStateFlow<String?>(null)
+
+    private val _auth = MutableStateFlow<Auth>(Auth.Checking)
+    val auth: StateFlow<Auth> = _auth.asStateFlow()
+
+    val api = Api(http, store) { scope.launch { signedOut() } }
+    val downloads = Downloads(app, store)
+    val plays = PlayLog(store)
+    val library = Library(api, downloads, scope, ::say)
+    val player = PlayerHub(app, api, http, downloads, plays, scope, ::say)
+    val updater = Updater(api, http, scope, ::say)
+
+    // On launch: with a saved session, check it's still good. Without a signal, carry on as
+    // signed in so the app still opens; the screens say when they can't reach the server.
+    fun start() {
+        watchConnection()
+        if (store.cookies.isEmpty()) {
+            _auth.value = Auth.Out
+            return
+        }
+        scope.launch {
+            _auth.value = try {
+                val user = api.session()
+                if (user == null) Auth.Out else {
+                    store.userName = user.name
+                    Auth.In(user)
+                }
+            } catch (e: SignedOut) {
+                Auth.Out
+            } catch (e: Exception) {
+                Auth.In(store.userName?.let { User(it, "") })
+            }
+            if (_auth.value is Auth.In) afterSignIn()
+        }
+    }
+
+    fun signedIn(user: User) {
+        store.userName = user.name
+        _auth.value = Auth.In(user)
+        afterSignIn()
+    }
+
+    private fun afterSignIn() {
+        library.refreshSoon()
+        scope.launch { updater.check() }
+        scope.launch { plays.flush(api) }
+        downloads.schedule()
+    }
+
+    // An album's page, or what's on the phone of it when the server can't be reached.
+    suspend fun album(id: String): AlbumDetail = try {
+        api.album(id)
+    } catch (e: ApiError) {
+        if (e is com.aldarbs.lodestar.data.SignedOut) throw e
+        downloads.album(id) ?: throw e
+    }
+
+    // When the signal comes back: refresh your stars and send plays made offline.
+    private fun watchConnection() {
+        val connectivity = app.getSystemService(ConnectivityManager::class.java) ?: return
+        var lost = connectivity.activeNetwork == null
+        _online.value = !lost
+        runCatching {
+            connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onLost(network: Network) {
+                    lost = true
+                    _online.value = false
+                }
+                override fun onAvailable(network: Network) {
+                    _online.value = true
+                    if (!lost || _auth.value !is Auth.In) return
+                    lost = false
+                    scope.launch {
+                        runCatching { library.refresh() }
+                        plays.flush(api)
+                    }
+                }
+            })
+        }
+    }
+
+    private fun signedOut() {
+        if (_auth.value == Auth.Out) return
+        player.clear()
+        library.clear()
+        downloads.removeAll()
+        cookies.clear()
+        _auth.value = Auth.Out
+    }
+
+    // Debug builds only: the screenshot script (android/tools/shots) steers the app with
+    // commands sent as intent extras. Release builds never call this.
+    private val _shots = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val shots: SharedFlow<String> = _shots.asSharedFlow()
+    fun shot(command: String) {
+        if (!BuildConfig.DEBUG) return
+        when {
+            command == "signin" -> scope.launch { runCatching { signedIn(api.signIn("sam", "sample-pass")) } }
+            command.startsWith("look:") -> store.setLook(store.look.value.copy(theme = command.substringAfter(":")))
+            command.startsWith("library:") -> libraryTab.value = command.substringAfter(":")
+            command.startsWith("vis:") -> store.setVisualiser(command.substringAfter(":"))
+            command == "auto" -> scope.launch { com.aldarbs.lodestar.playback.CarCheck.run(app) }
+            command.startsWith("mobile:") -> {
+                store.downloadOnMobile = command == "mobile:on"
+                downloads.schedule(replace = true)
+            }
+            else -> _shots.tryEmit(command)
+        }
+    }
+
+    fun signOut() {
+        scope.launch {
+            api.signOut()
+            signedOut()
+        }
+    }
+}
+
+class LodestarApp : Application(), SingletonImageLoader.Factory {
+    lateinit var graph: Graph
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        graph = Graph(this)
+        graph.start()
+    }
+
+    // Covers load through the same connection as everything else.
+    override fun newImageLoader(context: PlatformContext): ImageLoader =
+        ImageLoader.Builder(context)
+            .components { add(OkHttpNetworkFetcherFactory(callFactory = { graph.http })) }
+            .crossfade(true)
+            .build()
+}

@@ -1,0 +1,183 @@
+// Discover: music you don't have yet, picked from what you star and play. Seeds are your
+// artists, ranked by stars, recent plays and imported listening history. Each section is
+// worked out once a day (or when your stars change) and kept in memory.
+import * as deezer from "./catalog/deezer.ts";
+import { all, get, run } from "./db.ts";
+import { log, message } from "./log.ts";
+import { art, inTurn } from "./stats.ts";
+
+export const SECTIONS = ["new", "picks", "similar", "charts"] as const;
+export type SectionId = typeof SECTIONS[number];
+export interface LayoutItem { id: SectionId; on: boolean }
+
+// Which sections show, in which order. Saved for the account, so every device agrees.
+export function layout(): LayoutItem[] {
+  let saved: unknown = [];
+  try { saved = JSON.parse(get<{ value: string }>("SELECT value FROM settings WHERE key = 'discover'")?.value ?? "[]"); } catch { /* use the default */ }
+  const known = (Array.isArray(saved) ? saved : [])
+    .filter((x): x is LayoutItem => x && SECTIONS.includes(x.id) && typeof x.on === "boolean")
+    .filter((x, i, list) => list.findIndex((y) => y.id === x.id) === i);
+  return [...known, ...SECTIONS.filter((id) => !known.some((x) => x.id === id)).map((id) => ({ id, on: true }))];
+}
+
+export function saveLayout(value: unknown): LayoutItem[] {
+  if (!Array.isArray(value)) throw new Error("Expected a list of sections");
+  const clean = value
+    .filter((x) => x && SECTIONS.includes(x.id) && typeof x.on === "boolean")
+    .map((x) => ({ id: x.id as SectionId, on: Boolean(x.on) }));
+  run("INSERT INTO settings (key, value) VALUES ('discover', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify(clean));
+  return layout();
+}
+
+interface Seed { id: string; name: string; score: number }
+
+// Your artists, best first. Ranks rather than raw counts, so ten years of Spotify history
+// doesn't drown out what you starred this week.
+async function seeds(): Promise<Seed[]> {
+  const scores = new Map<string, Seed>();
+  const add = (rows: Array<{ id: string; name: string }>, weight: number) =>
+    rows.forEach((r, rank) => {
+      const seed = scores.get(r.id) ?? { id: r.id, name: r.name, score: 0 };
+      seed.score += weight * Math.max(1, 20 - rank);
+      scores.set(r.id, seed);
+    });
+  add(all<{ id: string; name: string }>(
+    `SELECT a.artist_id AS id, a.artist_name AS name FROM stars s JOIN tracks t ON t.id = s.track_id
+     JOIN albums a ON a.id = t.album_id WHERE s.removed_at IS NULL AND a.artist_id IS NOT NULL
+     GROUP BY a.artist_id ORDER BY COUNT(*) DESC, MAX(s.starred_at) DESC LIMIT 20`), 3);
+  add(all<{ id: string; name: string }>(
+    `SELECT a.artist_id AS id, a.artist_name AS name FROM plays p JOIN tracks t ON t.id = p.track_id
+     JOIN albums a ON a.id = t.album_id WHERE p.played_at > ? AND a.artist_id IS NOT NULL
+     GROUP BY a.artist_id ORDER BY COUNT(*) DESC LIMIT 20`, Date.now() - 90 * 86400_000), 2);
+  // History has names only; the Stats page has usually looked these up already.
+  const heard = all<{ artist: string }>(
+    `SELECT artist FROM listens WHERE played_at > ? AND source != 'lodestar'
+     GROUP BY lower(artist) ORDER BY COUNT(*) DESC LIMIT 12`, Date.now() - 365 * 86400_000);
+  const found = await inTurn(heard, async (h) => {
+    const hit = await art("artist", h.artist).catch(() => null);
+    return hit?.id ? { id: hit.id, name: h.artist } : null;
+  }, 3);
+  add(found.filter((x): x is { id: string; name: string } => Boolean(x)), 2);
+  return [...scores.values()].sort((a, b) => b.score - a.score);
+}
+
+// A shuffle that stays the same all day, so the page doesn't reshuffle on every visit.
+function dailyRandom(day: string) {
+  let h = 2166136261;
+  for (const ch of day) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return () => { h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0; h ^= h >>> 13; return (h >>> 0) / 4294967296; };
+}
+const shuffle = <T>(list: T[], random: () => number) => {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [out[i], out[j]] = [out[j]!, out[i]!]; }
+  return out;
+};
+const fold = (s: string) => s.toLowerCase().replace(/\s*[([].*$/, "").replace(/[^a-z0-9]+/g, "");
+
+async function newReleases(list: Seed[]) {
+  const since = new Date(Date.now() - 180 * 86400_000).toISOString().slice(0, 10);
+  const found = await inTurn(list.slice(0, 15), async (s) =>
+    (await deezer.releasesSince(s.id, since).catch(() => [])).map((r) => ({ ...r, artist: s.name, artistId: s.id })), 4);
+  const whole = new Set(all<{ id: string }>(
+    `SELECT a.id FROM albums a WHERE a.track_count > 0 AND a.track_count = (SELECT COUNT(*) FROM stars s JOIN tracks t ON t.id = s.track_id
+     WHERE t.album_id = a.id AND s.removed_at IS NULL)`).map((r) => r.id));
+  const seen = new Set<string>();
+  const perArtist = new Map<string, number>();
+  // Two at most from any one artist, so a busy release year doesn't fill the row.
+  return found.flat()
+    .sort((a, b) => b.released.localeCompare(a.released))
+    .filter((r) => {
+      const key = `${r.artistId}|${fold(r.title)}`;
+      if (whole.has(r.id) || seen.has(key) || (perArtist.get(r.artistId) ?? 0) >= 2) return false;
+      seen.add(key);
+      perArtist.set(r.artistId, (perArtist.get(r.artistId) ?? 0) + 1);
+      return true;
+    })
+    .slice(0, 12);
+}
+
+async function picks(list: Seed[], starred: Set<string>, yours: Set<string>, random: () => number) {
+  const top = list.slice(0, 6);
+  const mixes = (await inTurn(top, (s) => deezer.artistRadio(s.id).catch(() => []), 3)).map((m) => shuffle(m, random));
+  const perArtist = new Map<string, number>();
+  // The same song on another release (single, deluxe) counts as one you have.
+  const seen = new Set(all<{ artist: string; title: string }>(
+    `SELECT a.artist_id AS artist, t.title FROM stars s JOIN tracks t ON t.id = s.track_id JOIN albums a ON a.id = t.album_id
+     WHERE s.removed_at IS NULL`).map((r) => `${r.artist}|${fold(r.title)}`));
+  const out: Array<Awaited<ReturnType<typeof deezer.artistRadio>>[number] & { because: string }> = [];
+  // Take from each mix in turn, so no one artist's circle fills the list. Artists you
+  // already have get one song; new names get up to two.
+  for (let round = 0; round < 40 && out.length < 16; round++) {
+    mixes.forEach((mix, i) => {
+      const t = mix[round];
+      if (!t || out.length >= 16) return;
+      const key = `${t.artistId}|${fold(t.title)}`;
+      const cap = yours.has(t.artistId) ? 1 : 2;
+      if (starred.has(t.id) || seen.has(key) || (perArtist.get(t.artistId) ?? 0) >= cap) return;
+      seen.add(key);
+      perArtist.set(t.artistId, (perArtist.get(t.artistId) ?? 0) + 1);
+      out.push({ ...t, because: top[i]!.name });
+    });
+  }
+  return out;
+}
+
+async function similar(list: Seed[], yours: Set<string>) {
+  const top = list.slice(0, 8);
+  const related = await inTurn(top, (s) => deezer.relatedArtists(s.id, 8).catch(() => []), 4);
+  const seen = new Set(list.map((s) => s.id));
+  const out: Array<{ id: string; name: string; picture: string | null; because: string }> = [];
+  for (let round = 0; round < 8 && out.length < 12; round++) {
+    related.forEach((group, i) => {
+      const a = group[round];
+      if (!a || out.length >= 12 || seen.has(a.id) || yours.has(a.id)) return;
+      seen.add(a.id);
+      out.push({ ...a, because: top[i]!.name });
+    });
+  }
+  return out;
+}
+
+type Section = { id: SectionId; items: unknown[] };
+let cache: { key: string; sections: Map<SectionId, Section> } | null = null;
+let running: Promise<unknown> | null = null;
+
+export async function discover() {
+  const day = new Date().toISOString().slice(0, 10);
+  const starred = new Set(all<{ track_id: string }>("SELECT track_id FROM stars WHERE removed_at IS NULL").map((r) => r.track_id));
+  const key = `${day}|${starred.size}`;
+  if (cache?.key !== key) cache = { key, sections: new Map() };
+  const wanted = layout().filter((x) => x.on).map((x) => x.id);
+  const missing = wanted.filter((id) => !cache!.sections.has(id));
+
+  if (missing.length) {
+    // One build at a time; a second visit meanwhile waits for the same answer.
+    while (running) await running.catch(() => {});
+    const still = wanted.filter((id) => !cache!.sections.has(id));
+    if (still.length) {
+      const build = (async () => {
+        const list = still.some((id) => id !== "charts") ? await seeds() : [];
+        const yours = new Set(all<{ id: string }>(
+          `SELECT DISTINCT a.artist_id AS id FROM stars s JOIN tracks t ON t.id = s.track_id JOIN albums a ON a.id = t.album_id
+           WHERE s.removed_at IS NULL AND a.artist_id IS NOT NULL`).map((r) => r.id));
+        const random = dailyRandom(day);
+        const make: Record<SectionId, () => Promise<unknown[]>> = {
+          new: () => newReleases(list),
+          picks: () => picks(list, starred, yours, random),
+          similar: () => similar(list, yours),
+          charts: async () => (await deezer.chartAlbums(20)).slice(0, 10),
+        };
+        for (const id of still) {
+          try { cache!.sections.set(id, { id, items: await make[id]() }); }
+          catch (e) { log.warn(`Discover ${id}: ${message(e)}`); }
+        }
+      })();
+      running = build;
+      try { await build; } finally { running = null; }
+    }
+  }
+  return {
+    day,
+    sections: wanted.map((id) => cache!.sections.get(id) ?? { id, items: [] }),
+  };
+}

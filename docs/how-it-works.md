@@ -1,0 +1,45 @@
+# How Lodestar works
+
+> A lodestar is the guiding star sailors steered by. Usenet is the endless night sky; Lodestar picks out the stars you love and brings them to you.
+
+Lodestar keeps no music on disk. Every song streams from Usenet through InfiniDysk, and your library is simply the songs you've starred. The server keeps only a small SQLite database.
+
+## From a star to a playable song
+
+1. **Search.** Lodestar searches Deezer's public catalogue. Results are ranked by popularity, so the real song comes before covers, and each album comes with its full track list: durations, disc and track numbers, and artwork.
+2. **Star.** Starring a song or an album is the request.
+3. **Find.** The server searches your indexers through Prowlarr. It keeps releases that match the artist, album and edition (catalogue numbers, size against running time) and ranks them by your quality choice: lossless FLAC first by default, hi-res FLAC or 320 kbps MP3 if you prefer.
+4. **Stream-import.** The NZB goes to InfiniDysk in its own category (`lodestar`). InfiniDysk records where each piece sits on Usenet; nothing is downloaded.
+5. **Keep only what you starred.** Lodestar reads each file's tags and running time, which needs only the start of each file. It matches the files against the album's whole track list, keeps the songs you starred and removes the rest from InfiniDysk. A release that worked before is tried first for later stars on the same album.
+6. **Play.** The website and app stream the file from the Lodestar server, with seeking.
+
+If a release can't be streamed (a compressed RAR archive, or missing articles), Lodestar notes why and moves on to the next one. When every release has been tried, it searches again later. The Activity panel shows what it's doing.
+
+## Matching files to songs
+
+Files are matched to songs on title, track number and running time. A few things make this harder than it sounds, and Lodestar handles them:
+
+- **Editions.** The same album often exists as several editions (deluxe, remastered, with or without dialogue). When your stars are on one edition, that edition wins.
+- **Labels.** Catalogues name the same recording differently ("Shallow" and "Shallow (Radio Edit)"). When only labels like these differ and the running time agrees within three seconds, it counts as the same song. Live, acoustic, remix, instrumental and demo versions never do.
+- **Catalogue mistakes.** When a song you starred is still missing and the release holds a file nobody claimed that runs the same length, Lodestar keeps that file and asks on the Import page whether it's the song.
+- **One album listed twice** in the catalogue is treated as one choice.
+
+## Your own NZBs
+
+NZBs dropped on the Import page, or added to the `lodestar` category in InfiniDysk, are picked up within a minute. Lodestar reads the files' tags, works out the album and keeps the songs you've starred from it (all of them if you haven't starred any). If it holds some starred songs and some not, it asks which to keep. If it isn't sure which album it is, it asks with its best guesses and a search box. Imports add up: one-song NZBs for the same album each fill their own song.
+
+## The parts
+
+- **`server/`**: TypeScript run directly by Node 24 (no build step), Hono for the web server, Node's built-in SQLite and `music-metadata` for tags. One small Docker image that idles at about 35 MB.
+  - `catalog/`: Deezer search, albums, artists and charts.
+  - `sources/`: Prowlarr search and the release matching rules.
+  - `infinidysk.ts`: InfiniDysk's download client and file APIs, all in one place.
+  - `worker.ts`: turns stars into playable files.
+  - `imports.ts`, `lookalikes.ts`: your own NZBs.
+  - `history.ts`, `stats.ts`, `scrobble.ts`: listening history, Stats and scrobbling.
+- **`web/`**: the website and web player (React, Vite, TypeScript), built to static files that the server serves. One container, one address.
+- **`android/`**: the Android app (Kotlin, Jetpack Compose, Media3). It matches the website's design and adds background play, lock-screen and notification controls, Bluetooth, downloads to the phone and Android Auto. It updates itself from your own server.
+
+## Design
+
+Dark by default (midnight blue-black `#0B0D14` with a polar blue accent `#8CC8FF`), with a Day theme and six accent colours. Headings are set in Sora and everything else in Geist, both self-hosted under the SIL Open Font License. The mark is a four-point star with a blue centre.

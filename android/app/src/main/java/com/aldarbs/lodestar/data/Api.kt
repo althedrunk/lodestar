@@ -1,0 +1,106 @@
+// Talks to the Lodestar server. Every call runs off the main thread and throws ApiError with a
+// message fit to show, or SignedOut when the session has ended.
+package com.aldarbs.lodestar.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.net.URLEncoder
+
+open class ApiError(message: String) : Exception(message)
+class SignedOut : ApiError("Signed out")
+
+val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
+
+class Api(private val http: OkHttpClient, private val store: Store, private val onSignedOut: () -> Unit) {
+    private val jsonType = "application/json".toMediaType()
+
+    // Catalogue ids look like "dz:12345"; keep them as they are in paths.
+    private fun seg(id: String) = id.replace(Regex("[^A-Za-z0-9:-]"), "")
+
+    fun url(path: String) = store.server + path
+    fun streamUrl(id: String) = url("/api/tracks/${seg(id)}/stream")
+    fun previewUrl(id: String) = url("/api/preview/${URLEncoder.encode(id, "UTF-8")}")
+    fun apkUrl() = url("/api/app/apk")
+
+    private suspend fun call(path: String, verb: String = "GET", body: JsonObject? = null, signingIn: Boolean = false): String =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder().url(url(path)).apply {
+                when {
+                    body != null -> method(verb, body.toString().toRequestBody(jsonType))
+                    verb == "GET" -> get()
+                    else -> method(verb, ByteArray(0).toRequestBody(null))
+                }
+            }.build()
+            val response = try {
+                http.newCall(request).execute()
+            } catch (e: IOException) {
+                throw ApiError("Can't reach Lodestar. Check your connection.")
+            }
+            response.use {
+                val text = it.body?.string() ?: ""
+                if (it.code == 401 && !signingIn) {
+                    onSignedOut()
+                    throw SignedOut()
+                }
+                if (!it.isSuccessful) {
+                    val message = runCatching { json.parseToJsonElement(text) as JsonObject }.getOrNull()
+                        ?.get("error")?.jsonPrimitive?.content
+                    throw ApiError(message ?: "Something went wrong (${it.code})")
+                }
+                text
+            }
+        }
+
+    private suspend inline fun <reified T> get(path: String): T = json.decodeFromString(call(path))
+
+    suspend fun session(): User? = json.decodeFromString<SessionReply>(call("/api/session")).user
+
+    suspend fun signIn(username: String, password: String): User {
+        val body = buildJsonObject { put("username", username); put("password", password) }
+        return json.decodeFromString<SessionReply>(call("/api/session", "POST", body, signingIn = true)).user
+            ?: throw ApiError("That username and password don't match")
+    }
+
+    suspend fun signOut() { runCatching { call("/api/session", "DELETE") } }
+
+    suspend fun home(): Home = get("/api/home")
+    suspend fun library(): List<Track> = get<LibraryReply>("/api/library").tracks
+    suspend fun discover(): DiscoverReply = get("/api/discover")
+    suspend fun search(q: String): SearchResults = get("/api/search?q=${URLEncoder.encode(q, "UTF-8")}")
+    suspend fun album(id: String): AlbumDetail = get("/api/albums/${seg(id)}")
+    suspend fun artist(id: String): ArtistDetail = get("/api/artists/${seg(id)}")
+
+    suspend fun starTrack(id: String) { call("/api/tracks/${seg(id)}/star", "POST") }
+    suspend fun unstarTrack(id: String) { call("/api/tracks/${seg(id)}/star", "DELETE") }
+    suspend fun starAlbum(id: String) { call("/api/albums/${seg(id)}/star", "POST") }
+    suspend fun unstarAlbum(id: String) { call("/api/albums/${seg(id)}/star", "DELETE") }
+    suspend fun lookAgain(albumId: String) { call("/api/albums/${seg(albumId)}/look-again", "POST") }
+
+    suspend fun nowPlaying(id: String) { call("/api/tracks/${seg(id)}/now-playing", "POST") }
+    suspend fun played(id: String, startedAt: Long) {
+        call("/api/tracks/${seg(id)}/played", "POST", buildJsonObject { put("startedAt", startedAt) })
+    }
+
+    suspend fun preferences(): Preferences = get("/api/preferences")
+    suspend fun setQuality(quality: String): Preferences =
+        json.decodeFromString(call("/api/preferences", "PATCH", buildJsonObject { put("quality", quality) }))
+
+    suspend fun latestApp(): AppRelease? = try {
+        get<AppRelease>("/api/app/latest")
+    } catch (e: SignedOut) {
+        throw e
+    } catch (e: ApiError) {
+        null
+    }
+}

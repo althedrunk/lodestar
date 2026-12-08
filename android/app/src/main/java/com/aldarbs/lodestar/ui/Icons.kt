@@ -1,0 +1,68 @@
+// The website's own line icons (web/src/icons.tsx), drawn from the same paths so the app and the
+// site look like one product.
+package com.aldarbs.lodestar.ui
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.dp
+
+private fun circle(cx: Float, cy: Float, r: Float) =
+    "M${cx - r} ${cy}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0z"
+
+private fun rect(x: Float, y: Float, w: Float, h: Float, r: Float) =
+    "M${x + r} ${y}h${w - 2 * r}a$r $r 0 0 1 $r ${r}v${h - 2 * r}a$r $r 0 0 1 ${-r} ${r}h${-(w - 2 * r)}a$r $r 0 0 1 ${-r} ${-r}v${-(h - 2 * r)}a$r $r 0 0 1 $r ${-r}z"
+
+private fun line(name: String, vararg paths: String, width: Float = 1.8f): ImageVector =
+    ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+        for (d in paths) {
+            addPath(
+                addPathNodes(d), fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = width,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }.build()
+
+private fun solid(name: String, vararg paths: String): ImageVector =
+    ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+        for (d in paths) addPath(addPathNodes(d), fill = SolidColor(Color.Black))
+    }.build()
+
+const val STAR_PATH = "M12 1l2.2 8.8L23 12l-8.8 2.2L12 23l-2.2-8.8L1 12l8.8-2.2z"
+
+object Icons {
+    val Home = line("home", "M4 10l8-6 8 6v10h-5v-6H9v6H4z")
+    val Search = line("search", circle(11f, 11f, 6.5f), "M16 16l4.5 4.5")
+    val Library = line("library", "M5 4v16M10 4v16M14.5 4.5l5 15")
+    val Compass = line("compass", circle(12f, 12f, 8.5f), "M14.8 9.2l-1.6 4-4 1.6 1.6-4z")
+    val Gear = line(
+        "gear", circle(12f, 12f, 3f),
+        "M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1 .1a2 2 0 1 1 -2.8 2.8l-.1 -.1a1.7 1.7 0 0 0 -1.8 -.3 1.7 1.7 0 0 0 -1 1.5V21a2 2 0 0 1 -4 0v-.1a1.7 1.7 0 0 0 -1.1 -1.5 1.7 1.7 0 0 0 -1.8 .3l-.1 .1a2 2 0 1 1 -2.8 -2.8l.1 -.1a1.7 1.7 0 0 0 .3 -1.8 1.7 1.7 0 0 0 -1.5 -1H3a2 2 0 0 1 0 -4h.1a1.7 1.7 0 0 0 1.5 -1.1 1.7 1.7 0 0 0 -.3 -1.8l-.1 -.1a2 2 0 1 1 2.8 -2.8l.1 .1a1.7 1.7 0 0 0 1.8 .3H9a1.7 1.7 0 0 0 1 -1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8 -.3l.1 -.1a2 2 0 1 1 2.8 2.8l-.1 .1a1.7 1.7 0 0 0 -.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0 -1.5 1z",
+    )
+    val Back = line("back", "M15 5l-7 7 7 7", width = 2f)
+    val Down = line("down", "M5 9l7 7 7-7", width = 2f)
+    val Shuffle = line("shuffle", "M16 4h4v4M4 20L20 4M20 16v4h-4M15 15l5 5M4 4l5 5")
+    val Repeat = line("repeat", "M17 3l3 3 -3 3M4 11V9a3 3 0 0 1 3 -3h13M7 21l-3 -3 3 -3M20 13v2a3 3 0 0 1 -3 3H4")
+    val RepeatOne = ImageVector.Builder("repeat-one", 24.dp, 24.dp, 24f, 24f).apply {
+        addPath(addPathNodes("M17 3l3 3 -3 3M4 11V9a3 3 0 0 1 3 -3h13M7 21l-3 -3 3 -3M20 13v2a3 3 0 0 1 -3 3H4"), stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+        addPath(addPathNodes("M11.5 10.5l1-0.5v4.5"), stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.6f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+    }.build()
+    val Play = solid("play", "M7 4.5v15l12.5-7.5z")
+    val Pause = solid("pause", rect(6f, 4.5f, 4f, 15f, 1.2f), rect(14f, 4.5f, 4f, 15f, 1.2f))
+    val Prev = solid("prev", "M19 5v14L9 12z", rect(5f, 5f, 2f, 14f, 1f))
+    val Next = solid("next", "M5 5v14l10-7z", rect(17f, 5f, 2f, 14f, 1f))
+    val StarOutline = line("star", STAR_PATH, width = 1.6f)
+    val StarFilled = ImageVector.Builder("star-on", 24.dp, 24.dp, 24f, 24f).apply {
+        addPath(addPathNodes(STAR_PATH), fill = SolidColor(Color.Black), stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.6f, strokeLineJoin = StrokeJoin.Round)
+    }.build()
+    val Mark = solid("mark", STAR_PATH)
+    val Close = line("close", "M6.5 6.5l11 11M17.5 6.5l-11 11", width = 2f)
+    val Download = line("download", "M12 4v11", "M7.5 10.5L12 15l4.5-4.5", "M5 19.5h14", width = 2f)
+    val Tick = line("tick", "M5 12.5l4.5 4.5L19 7.5", width = 2.6f)
+}

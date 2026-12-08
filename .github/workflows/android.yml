@@ -1,0 +1,89 @@
+# Builds the Android app on GitHub (Gradle needs more memory than the home server can spare).
+# Every push that touches android/ makes a signed APK you can download from the run. Pushing a
+# tag like android-v0.1.0 also makes a GitHub release, which scripts/publish-apk.sh copies to
+# the Lodestar server so phones can update from it.
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+    tags: ["android-v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Work out the version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/android-v* ]]; then
+            name="${GITHUB_REF#refs/tags/android-v}"
+          else
+            name="0.1.0-build.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Unpack the signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.LODESTAR_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "The signing key secret is missing"; exit 1; fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/lodestar.jks"
+
+      - name: Build the APK
+        env:
+          LODESTAR_KEYSTORE: ${{ runner.temp }}/lodestar.jks
+          LODESTAR_KEYSTORE_PASSWORD: ${{ secrets.LODESTAR_KEYSTORE_PASSWORD }}
+          LODESTAR_KEY_ALIAS: ${{ secrets.LODESTAR_KEY_ALIAS }}
+          LODESTAR_KEY_PASSWORD: ${{ secrets.LODESTAR_KEY_PASSWORD }}
+        run: gradle --no-daemon --stacktrace assembleRelease -PversionName="${{ steps.version.outputs.name }}" -PversionCode="${GITHUB_RUN_NUMBER}"
+
+      - name: Name it and describe it
+        run: |
+          apk="app/build/outputs/apk/release/app-release.apk"
+          test -f "$apk"
+          mkdir -p out
+          cp "$apk" out/lodestar.apk
+          # Refuse to ship anything not signed with the Lodestar release key.
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$signer" verify --print-certs out/lodestar.apk | tee "$RUNNER_TEMP/certs.txt"
+          grep -qi "SHA-256 digest: 80889957f790e5ada41bdd61fe94829a4bd84df26acab4478f53c97f574c99d8" "$RUNNER_TEMP/certs.txt" \
+            || { echo "The APK is not signed with the release key"; exit 1; }
+          size=$(stat -c %s out/lodestar.apk)
+          sum=$(sha256sum out/lodestar.apk | cut -d' ' -f1)
+          at=$(($(date +%s) * 1000))
+          printf '{"versionCode":%s,"versionName":"%s","size":%s,"sha256":"%s","at":%s}\n' \
+            "$GITHUB_RUN_NUMBER" "${{ steps.version.outputs.name }}" "$size" "$sum" "$at" > out/latest.json
+          cat out/latest.json
+          rm -f "$RUNNER_TEMP/lodestar.jks"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lodestar-${{ steps.version.outputs.name }}
+          path: android/out/
+
+      - name: Make a release for a version tag
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/lodestar.apk out/latest.json \
+            --title "Lodestar for Android ${{ steps.version.outputs.name }}" --notes "Android app ${{ steps.version.outputs.name }}."

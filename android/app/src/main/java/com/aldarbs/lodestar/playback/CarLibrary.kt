@@ -1,0 +1,229 @@
+// What Android Auto (and other media browsers) see: your stars, your albums and what's
+// downloaded, as lists on the car's screen, plus search and "Play ... on Lodestar" by voice.
+// Every song id says which list it came from ("albums/dz:1|dz:2"), so pressing a song plays
+// the whole list from that song, as in the app.
+package com.aldarbs.lodestar.playback
+
+import android.os.Bundle
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaConstants
+import androidx.media3.session.MediaLibraryService.LibraryParams
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import androidx.media3.session.MediaSession
+import com.aldarbs.lodestar.Auth
+import com.aldarbs.lodestar.Graph
+import com.aldarbs.lodestar.data.Track
+import com.aldarbs.lodestar.ui.coverUrl
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.guava.future
+
+class CarLibrary(private val graph: Graph, private val scope: CoroutineScope) : MediaLibrarySession.Callback {
+
+    override fun onGetLibraryRoot(
+        session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?,
+    ): ListenableFuture<LibraryResult<MediaItem>> =
+        Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, "Lodestar"), params))
+
+    override fun onGetChildren(
+        session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String,
+        page: Int, pageSize: Int, params: LibraryParams?,
+    ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
+        val all = children(parentId)
+        val from = (page * pageSize).coerceAtMost(all.size)
+        LibraryResult.ofItemList(all.subList(from, (from + pageSize).coerceAtMost(all.size)), params)
+    }
+
+    override fun onGetItem(
+        session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String,
+    ): ListenableFuture<LibraryResult<MediaItem>> = scope.future {
+        val item = if (mediaId.contains("|")) {
+            val parent = mediaId.substringBefore("|")
+            tracksIn(parent).firstOrNull { it.id == mediaId.substringAfter("|") }?.let { song(parent, it) }
+        } else children(ROOT).firstOrNull { it.mediaId == mediaId }
+        if (item != null) LibraryResult.ofItem(item, null) else LibraryResult.ofError<MediaItem>(LibraryResult.RESULT_ERROR_BAD_VALUE)
+    }
+
+    // Search from the car's screen.
+    override fun onSearch(
+        session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?,
+    ): ListenableFuture<LibraryResult<Void>> = scope.future {
+        session.notifySearchResultChanged(browser, query, search(query).size, params)
+        LibraryResult.ofVoid()
+    }
+
+    override fun onGetSearchResult(
+        session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String,
+        page: Int, pageSize: Int, params: LibraryParams?,
+    ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
+        val all = search(query).map { song("$SEARCH$query", it) }
+        val from = (page * pageSize).coerceAtMost(all.size)
+        LibraryResult.ofItemList(all.subList(from, (from + pageSize).coerceAtMost(all.size)), params)
+    }
+
+    // A song pressed in a list plays that list from the song. A voice request ("Play Get
+    // Lucky on Lodestar") arrives as a search; with no words, it shuffles your stars.
+    override fun onSetMediaItems(
+        mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>,
+        startIndex: Int, startPositionMs: Long,
+    ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
+        ensureLoaded()
+        val first = mediaItems.firstOrNull()
+        val query = first?.requestMetadata?.searchQuery
+        var start = startIndex.coerceAtLeast(0)
+        var position = startPositionMs
+        val tracks: List<Track> = when {
+            mediaItems.size == 1 && first!!.mediaId.contains("|") -> {
+                val parent = first.mediaId.substringBefore("|")
+                val list = tracksIn(parent)
+                start = list.indexOfFirst { it.id == first.mediaId.substringAfter("|") }.coerceAtLeast(0)
+                position = C.TIME_UNSET
+                list
+            }
+            mediaItems.size == 1 && first!!.mediaId.isEmpty() -> {
+                start = 0
+                position = C.TIME_UNSET
+                if (query.isNullOrBlank()) stars().shuffled() else search(query)
+            }
+            else -> mediaItems.mapNotNull { item -> trackFor(item.mediaId) }
+        }
+        if (tracks.isEmpty()) throw IllegalStateException("Nothing to play")
+        MediaSession.MediaItemsWithStartPosition(graph.player.queueFor(tracks), start.coerceIn(0, tracks.size - 1), position)
+    }
+
+    override fun onAddMediaItems(
+        mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>,
+    ): ListenableFuture<MutableList<MediaItem>> = scope.future {
+        ensureLoaded()
+        graph.player.itemsFor(mediaItems.mapNotNull { trackFor(it.mediaId) }).toMutableList()
+    }
+
+    private suspend fun ensureLoaded() {
+        if (!graph.library.state.value.loaded) runCatching { graph.library.refresh() }
+    }
+
+    private suspend fun children(parentId: String): List<MediaItem> {
+        if (graph.auth.value is Auth.Out) {
+            return if (parentId == ROOT) listOf(note("Open Lodestar on your phone to sign in")) else emptyList()
+        }
+        ensureLoaded()
+        return when {
+            parentId == ROOT -> listOf(
+                folder(STARS, "Your stars", playableAs = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM),
+                folder(ALBUMS, "Albums", browsableAs = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM),
+                folder(DOWNLOADED, "Downloaded", playableAs = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM),
+            )
+            parentId == ALBUMS -> albums()
+            else -> tracksIn(parentId).map { song(parentId, it) }.ifEmpty {
+                listOf(note(if (parentId == DOWNLOADED) "Nothing downloaded yet" else "Nothing here yet"))
+            }
+        }
+    }
+
+    // Your starred songs that are ready, newest star first.
+    private fun stars(): List<Track> {
+        val lib = graph.library.state.value
+        return lib.tracks.filter { it.id in lib.starred && it.ready }.map { it.copy(starred = true) }.sortedByDescending { it.starredAt ?: 0 }
+    }
+
+    private fun albums(): List<MediaItem> = stars().groupBy { it.albumId }.filterKeys { it.isNotEmpty() }.map { (id, songs) ->
+        val first = songs.first()
+        folder(
+            "$ALBUM$id", first.album ?: first.title, first.artist, first.cover,
+            playableAs = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM,
+        )
+    }
+
+    private fun tracksIn(parent: String): List<Track> = when {
+        parent == STARS -> stars()
+        parent == DOWNLOADED -> graph.downloads.savedTracks()
+        parent.startsWith(ALBUM) -> stars().filter { it.albumId == parent.removePrefix(ALBUM) }.sortedWith(compareBy({ it.disc }, { it.number }))
+        parent.startsWith(SEARCH) -> search(parent.removePrefix(SEARCH))
+        else -> emptyList()
+    }
+
+    private fun trackFor(mediaId: String): Track? {
+        val id = mediaId.substringAfter("|")
+        return stars().firstOrNull { it.id == id } ?: graph.downloads.savedTracks().firstOrNull { it.id == id }
+    }
+
+    // Every word must appear in the title, artist or album.
+    private fun search(query: String): List<Track> {
+        val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.isEmpty()) return emptyList()
+        val pool = (stars() + graph.downloads.savedTracks()).distinctBy { it.id }
+        return pool.filter { t ->
+            val text = "${t.title} ${t.artist} ${t.album ?: ""}".lowercase()
+            words.all { it in text }
+        }
+    }
+
+    private fun folder(
+        id: String, title: String, subtitle: String? = null, cover: String? = null,
+        browsableAs: Int? = null, playableAs: Int? = null,
+    ): MediaItem {
+        val extras = Bundle().apply {
+            browsableAs?.let { putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, it) }
+            playableAs?.let { putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, it) }
+        }
+        return MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setSubtitle(subtitle)
+                    .setArtist(subtitle)
+                    .setArtworkUri(ArtProvider.uriFor(coverUrl(cover, 500)))
+                    .setIsBrowsable(true)
+                    .setIsPlayable(false)
+                    .setMediaType(if (id.startsWith(ALBUM)) MediaMetadata.MEDIA_TYPE_ALBUM else MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                    .setExtras(extras)
+                    .build(),
+            )
+            .build()
+    }
+
+    private fun song(parent: String, t: Track): MediaItem {
+        val extras = Bundle().apply {
+            // Shows the car's "downloaded" mark beside songs that are on the phone.
+            if (graph.downloads.state.value.isSaved(t.id)) putLong(DOWNLOAD_STATUS, 2L)
+        }
+        return MediaItem.Builder()
+            .setMediaId("$parent|${t.id}")
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(t.title)
+                    .setArtist(t.artist)
+                    .setAlbumTitle(t.album)
+                    .setSubtitle(listOfNotNull(t.artist, t.album).joinToString(" · "))
+                    .setArtworkUri(ArtProvider.uriFor(coverUrl(t.cover, 500)))
+                    .setIsBrowsable(false)
+                    .setIsPlayable(true)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                    .setExtras(extras)
+                    .build(),
+            )
+            .build()
+    }
+
+    // A line of text in a list (signed out, or an empty list).
+    private fun note(text: String): MediaItem = MediaItem.Builder()
+        .setMediaId("note:$text")
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(text).setIsBrowsable(false).setIsPlayable(false).build())
+        .build()
+
+    companion object {
+        const val ROOT = "root"
+        const val STARS = "stars"
+        const val ALBUMS = "albums"
+        const val DOWNLOADED = "downloaded"
+        const val ALBUM = "album:"
+        const val SEARCH = "search:"
+        private const val DOWNLOAD_STATUS = "android.media.extra.DOWNLOAD_STATUS"
+    }
+}
