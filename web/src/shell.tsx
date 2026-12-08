@@ -14,7 +14,7 @@ import {
 } from "./player.ts";
 import { Link, albumPath, artistPath, navigate, useLocation } from "./router.tsx";
 import { albumGroups, artistGroups, mixedItems } from "./stars.ts";
-import { useToasts } from "./toast.ts";
+import { dismissToast, useToasts } from "./toast.ts";
 import { useUser } from "./user.ts";
 import { setNowPlaying } from "./ui.ts";
 import { AlbumLink, ArtistAnd, ArtistLink } from "./names.tsx";
@@ -262,7 +262,14 @@ export function Toasts() {
   const toasts = useToasts();
   return (
     <div className="toasts" aria-live="polite">
-      {toasts.map((t) => <div key={t.id} className="toast">{t.text}</div>)}
+      {toasts.map((t) => (
+        <div key={t.id} className={t.action ? "toast has-action" : "toast"}>
+          <span>{t.text}</span>
+          {t.action && (
+            <button type="button" onClick={() => { dismissToast(t.id); t.action?.run(); }}>{t.action.label}</button>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

@@ -6,6 +6,11 @@ These words appear in the app's update card, once after updating, and on the Git
 so write them for the person using the app. A version tag won't build without its section.
 -->
 
+## 0.4.0
+
+- If you unstar something by mistake, you can now undo it. Tap Undo on the message that appears and it goes straight back into your stars, and anything you'd downloaded stays on your phone.
+- Tapping a song in Up next no longer makes the list jump. The list stays where it is, and the song you tapped is highlighted.
+
 ## 0.3.0
 
 - You can now choose where downloads are saved, on your phone, on a memory card, or in any folder you like. You'll find it in Settings, under Downloads, and songs you've already downloaded move across for you.

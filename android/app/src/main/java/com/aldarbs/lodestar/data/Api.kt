@@ -9,7 +9,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -82,9 +84,16 @@ class Api(private val http: OkHttpClient, private val store: Store, private val 
     suspend fun artist(id: String): ArtistDetail = get("/api/artists/${seg(id)}")
 
     suspend fun starTrack(id: String) { call("/api/tracks/${seg(id)}/star", "POST") }
-    suspend fun unstarTrack(id: String) { call("/api/tracks/${seg(id)}/star", "DELETE") }
+    // Unstarring replies with when it happened, which Undo needs to put the stars back.
+    suspend fun unstarTrack(id: String): Long? = json.decodeFromString<Unstarred>(call("/api/tracks/${seg(id)}/star", "DELETE")).removedAt
     suspend fun starAlbum(id: String) { call("/api/albums/${seg(id)}/star", "POST") }
-    suspend fun unstarAlbum(id: String) { call("/api/albums/${seg(id)}/star", "DELETE") }
+    suspend fun unstarAlbum(id: String): Long? = json.decodeFromString<Unstarred>(call("/api/albums/${seg(id)}/star", "DELETE")).removedAt
+    suspend fun restoreStars(trackIds: List<String>, removedAt: Long) {
+        call("/api/stars/restore", "POST", buildJsonObject {
+            put("removedAt", removedAt)
+            putJsonArray("trackIds") { trackIds.forEach { add(it) } }
+        })
+    }
     suspend fun lookAgain(albumId: String) { call("/api/albums/${seg(albumId)}/look-again", "POST") }
 
     suspend fun nowPlaying(id: String) { call("/api/tracks/${seg(id)}/now-playing", "POST") }

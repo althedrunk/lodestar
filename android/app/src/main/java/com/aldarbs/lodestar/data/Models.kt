@@ -150,6 +150,9 @@ data class DiscoverArtist(val id: String, val name: String, val picture: String?
 data class ChartAlbum(val position: Int, val id: String, val title: String, val artist: String, val artistId: String = "", val cover: String? = null)
 
 @Serializable
+data class Unstarred(val removedAt: Long? = null)
+
+@Serializable
 data class AppRelease(
     val versionCode: Int,
     val versionName: String,

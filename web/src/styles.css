@@ -378,6 +378,10 @@ img.cover.loading { opacity: 0; color: transparent; }
 
 .toasts { position: fixed; z-index: 30; left: 50%; bottom: 120px; translate: -50% 0; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
 .toast { background: var(--ink); color: var(--bg); font-weight: 500; font-size: 14px; padding: 11px 16px; border-radius: 12px; box-shadow: 0 12px 30px -10px rgb(0 0 0 / calc(0.7 * var(--shadow))); animation: rise 0.25s ease-out; }
+.toast.has-action { pointer-events: auto; display: flex; align-items: center; gap: 14px; padding: 7px 7px 7px 16px; width: max-content; max-width: min(460px, calc(100vw - 32px)); }
+.toast.has-action button { font: inherit; font-weight: 600; color: var(--bg); background: color-mix(in srgb, var(--bg) 16%, transparent); border: 0; border-radius: 9px; padding: 6px 12px; cursor: pointer; }
+.toast.has-action button:hover { background: color-mix(in srgb, var(--bg) 26%, transparent); }
+.toast.has-action button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 
 /* ---------- Sign in ---------- */

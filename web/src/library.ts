@@ -42,12 +42,40 @@ export function useLibrary(): Library {
   }, () => snapshot);
 }
 
+// After an unstar: a message with Undo, which puts the stars back as they were.
+function offerUndo(trackIds: string[], removedAt: number | undefined, name: string | undefined) {
+  const text = name ? `Removed ${name} from your stars` : "Removed from your stars";
+  if (removedAt === undefined || trackIds.length === 0) return toast(text);
+  toast(text, { label: "Undo", run: () => void restoreStars(trackIds, removedAt) });
+}
+
+async function restoreStars(trackIds: string[], removedAt: number) {
+  for (const id of trackIds) pending.set(id, true);
+  emit();
+  try {
+    await api.restoreStars(trackIds, removedAt);
+    toast("Back in your stars");
+  } catch {
+    toast("Couldn't undo that. Try starring it again.");
+  } finally {
+    await refreshLibrary().catch(() => {});
+    for (const id of trackIds) pending.delete(id);
+    emit();
+  }
+}
+
 export async function setTrackStar(id: string, on: boolean, title?: string) {
+  const name = title ?? tracks.find((t) => t.id === id)?.title;
   pending.set(id, on);
   emit();
   try {
-    await (on ? api.starTrack(id) : api.unstarTrack(id));
-    if (on && title) toast(`Added ${title} to your stars`);
+    if (on) {
+      await api.starTrack(id);
+      if (title) toast(`Added ${title} to your stars`);
+    } else {
+      const reply = await api.unstarTrack(id);
+      offerUndo([id], reply?.removedAt, name);
+    }
   } catch (error) {
     toast(on ? "Couldn't add that song. Try again in a moment." : "Couldn't remove that song. Try again in a moment.");
     throw error;
@@ -59,11 +87,19 @@ export async function setTrackStar(id: string, on: boolean, title?: string) {
 }
 
 export async function setAlbumStar(albumId: string, trackIds: string[], on: boolean, title?: string) {
+  // Only the songs that were starred come back with Undo.
+  const wereStarred = trackIds.filter((id) => snapshot.starred.has(id));
+  const name = title ?? tracks.find((t) => t.albumId === albumId)?.album ?? undefined;
   for (const id of trackIds) pending.set(id, on);
   emit();
   try {
-    await (on ? api.starAlbum(albumId) : api.unstarAlbum(albumId));
-    if (on && title) toast(`Added ${title} to your stars`);
+    if (on) {
+      await api.starAlbum(albumId);
+      if (title) toast(`Added ${title} to your stars`);
+    } else {
+      const reply = await api.unstarAlbum(albumId);
+      offerUndo(wereStarred, reply?.removedAt, name);
+    }
   } catch (error) {
     toast("Couldn't change that album. Try again in a moment.");
     throw error;

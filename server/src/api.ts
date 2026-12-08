@@ -232,17 +232,34 @@ app.post("/api/albums/:id/star", async (c) => {
   return c.json({ ...albumView(album), tracks: tracks.map((t) => trackView(t, album)) });
 });
 
-// Unstarring keeps the song for now; stage 3 adds the undo window and removal from InfiniDysk.
+// Unstarring keeps the song's file. The reply carries the moment it happened ("removedAt"), so
+// Undo can put back exactly those stars, with their original dates.
 app.delete("/api/tracks/:id/star", (c) => {
   const id = deezer.dzId(c.req.param("id"));
-  run("UPDATE stars SET removed_at = ? WHERE track_id = ? AND removed_at IS NULL", now(), id);
-  return c.json({ id, starred: false });
+  const at = now();
+  run("UPDATE stars SET removed_at = ? WHERE track_id = ? AND removed_at IS NULL", at, id);
+  return c.json({ id, starred: false, removedAt: at });
 });
 
 app.delete("/api/albums/:id/star", (c) => {
   const id = deezer.dzId(c.req.param("id"));
-  run("UPDATE stars SET removed_at = ? WHERE removed_at IS NULL AND track_id IN (SELECT id FROM tracks WHERE album_id = ?)", now(), id);
-  return c.json({ id, starred: false });
+  const at = now();
+  run("UPDATE stars SET removed_at = ? WHERE removed_at IS NULL AND track_id IN (SELECT id FROM tracks WHERE album_id = ?)", at, id);
+  return c.json({ id, starred: false, removedAt: at });
+});
+
+// Undo: puts back the stars an unstar removed at that moment. Stars changed since are left alone.
+app.post("/api/stars/restore", async (c) => {
+  const body = await c.req.json<{ trackIds?: unknown; removedAt?: unknown }>().catch(() => ({} as { trackIds?: unknown; removedAt?: unknown }));
+  const at = body.removedAt;
+  const ids = Array.isArray(body.trackIds) ? body.trackIds.filter((x): x is string => typeof x === "string").slice(0, 500) : [];
+  if (typeof at !== "number" || !Number.isFinite(at) || ids.length === 0) return c.json({ error: "Nothing to undo" }, 400);
+  let restored = 0;
+  transaction(() => {
+    for (const id of ids) restored += Number(run("UPDATE stars SET removed_at = NULL WHERE track_id = ? AND removed_at = ?", deezer.dzId(id), at).changes);
+  });
+  if (restored > 0) void tick().catch((e) => log.warn(`Worker: ${message(e)}`));
+  return c.json({ restored });
 });
 
 function listenFor(trackId: string, startedAt?: number): scrobbling.Listen | null {

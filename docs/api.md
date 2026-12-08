@@ -21,8 +21,9 @@ Sign-in: the first visit creates the only account (`POST /api/register`); sign-u
 | `GET /api/artists/:id` | top songs and albums |
 | `POST /api/tracks/:id/star` | star a song |
 | `POST /api/albums/:id/star` | star every song on an album |
-| `DELETE /api/tracks/:id/star` | unstar a song |
-| `DELETE /api/albums/:id/star` | unstar a whole album |
+| `DELETE /api/tracks/:id/star` | unstar a song: `{ id, starred, removedAt }` |
+| `DELETE /api/albums/:id/star` | unstar a whole album: `{ id, starred, removedAt }` |
+| `POST /api/stars/restore` | undo an unstar: `{ trackIds, removedAt }` puts back the stars removed at that moment, with their original dates; `{ restored }` |
 | `POST /api/tracks/:id/now-playing` | tell scrobbling services what's playing |
 | `POST /api/tracks/:id/played` | count a listen and scrobble it (sent at half the song, or four minutes) |
 | `GET /api/library` | your starred songs: `ready`, `finding` (with its current `stage`) or `not-found` |

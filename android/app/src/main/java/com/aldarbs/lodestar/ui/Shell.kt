@@ -58,6 +58,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.aldarbs.lodestar.Auth
 import com.aldarbs.lodestar.Graph
+import com.aldarbs.lodestar.Message
+import com.aldarbs.lodestar.data.UNDO_MS
 import com.aldarbs.lodestar.ui.screens.AlbumScreen
 import com.aldarbs.lodestar.ui.screens.ArtistScreen
 import com.aldarbs.lodestar.ui.screens.DiscoverScreen
@@ -296,26 +298,45 @@ private fun MiniPlayer(graph: Graph, onOpen: () -> Unit) {
     }
 }
 
-// Short messages, shown above the player for a moment.
+// Short messages, shown above the player for a moment. One with a button (Undo) stays longer.
 @Composable
 private fun Messages(graph: Graph) {
     val c = Ls.colors
-    var text by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<Message?>(null) }
     var serial by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) { graph.messages.collect { text = it; serial++ } }
+    LaunchedEffect(Unit) { graph.messages.collect { message = it; serial++ } }
     LaunchedEffect(serial) {
-        if (text != null) {
-            delay(2800)
-            text = null
-        }
+        val shown = message ?: return@LaunchedEffect
+        delay(if (shown.action != null) UNDO_MS else 2800)
+        if (message === shown) message = null
     }
+    // Keeps showing the last message while it fades out.
+    var last by remember { mutableStateOf<Message?>(null) }
+    if (message != null) last = message
     Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 150.dp), contentAlignment = Alignment.BottomCenter) {
-        AnimatedVisibility(visible = text != null, enter = fadeIn(), exit = fadeOut()) {
-            Text(
-                text ?: "", style = Type.small.copy(color = c.ink), textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 24.dp).clip(RoundedCornerShape(10.dp))
-                    .background(c.raised).padding(horizontal = 16.dp, vertical = 11.dp),
-            )
+        AnimatedVisibility(visible = message != null, enter = fadeIn(), exit = fadeOut()) {
+            val m = last
+            Row(
+                Modifier.padding(horizontal = 24.dp).clip(RoundedCornerShape(10.dp)).background(c.raised)
+                    .padding(start = 16.dp, end = if (m?.action != null) 6.dp else 16.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    m?.text ?: "", style = Type.small.copy(color = c.ink), textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 5.dp).weight(1f, fill = false),
+                )
+                val action = m?.action
+                val run = m?.run
+                if (action != null && run != null) {
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        action, style = Type.bodyStrong, color = c.accent,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                            .clickable { message = null; run() }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
         }
     }
 }

@@ -2,6 +2,9 @@
 
 export type TrackState = "ready" | "finding" | "not-found" | "removed" | null;
 
+// An unstar's reply: when it happened, which Undo needs.
+export interface Unstarred { removedAt?: number }
+
 export interface Quality { format: string | null; bitrate: number | null; sampleRate: number | null; bitDepth: number | null }
 
 export interface Track {
@@ -230,9 +233,11 @@ export const api = {
   album: (id: string) => call<AlbumDetail>(`/api/albums/${seg(id)}`),
   artist: (id: string) => call<ArtistDetail>(`/api/artists/${seg(id)}`),
   starTrack: (id: string) => call<Track>(`/api/tracks/${seg(id)}/star`, { method: "POST" }),
-  unstarTrack: (id: string) => call<unknown>(`/api/tracks/${seg(id)}/star`, { method: "DELETE" }),
+  unstarTrack: (id: string) => call<Unstarred>(`/api/tracks/${seg(id)}/star`, { method: "DELETE" }),
   starAlbum: (id: string) => call<AlbumDetail>(`/api/albums/${seg(id)}/star`, { method: "POST" }),
-  unstarAlbum: (id: string) => call<unknown>(`/api/albums/${seg(id)}/star`, { method: "DELETE" }),
+  unstarAlbum: (id: string) => call<Unstarred>(`/api/albums/${seg(id)}/star`, { method: "DELETE" }),
+  restoreStars: (trackIds: string[], removedAt: number) =>
+    call<{ restored: number }>("/api/stars/restore", { method: "POST", body: JSON.stringify({ trackIds, removedAt }) }),
   played: (id: string, startedAt: number) =>
     call<unknown>(`/api/tracks/${seg(id)}/played`, { method: "POST", body: JSON.stringify({ startedAt }) }),
   nowPlaying: (id: string) => call<unknown>(`/api/tracks/${seg(id)}/now-playing`, { method: "POST" }),

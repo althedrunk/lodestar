@@ -39,15 +39,20 @@ sealed interface Auth {
     data class In(val user: User?) : Auth
 }
 
+// A short message shown above the player, with an optional button.
+class Message(val text: String, val action: String? = null, val run: (() -> Unit)? = null)
+
 class Graph(private val app: Application) {
     val scope = MainScope()
     val store = Store(app)
     val cookies = StoredCookies(store)
     val http = buildHttp(cookies)
 
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val messages: SharedFlow<String> = _messages.asSharedFlow()
-    fun say(text: String) { _messages.tryEmit(text) }
+    private val _messages = MutableSharedFlow<Message>(extraBufferCapacity = 8)
+    val messages: SharedFlow<Message> = _messages.asSharedFlow()
+    fun say(text: String) { _messages.tryEmit(Message(text)) }
+    // A message with one button, such as Undo.
+    fun offer(text: String, action: String, run: () -> Unit) { _messages.tryEmit(Message(text, action, run)) }
 
     // Whether the phone has any connection; downloads and the offline library use it.
     private val _online = MutableStateFlow(true)
@@ -62,7 +67,7 @@ class Graph(private val app: Application) {
     val api = Api(http, store) { scope.launch { signedOut() } }
     val downloads = Downloads(app, store, ::say)
     val plays = PlayLog(store)
-    val library = Library(api, downloads, scope, ::say)
+    val library = Library(api, downloads, scope, ::say, ::offer)
     val player = PlayerHub(app, api, http, downloads, plays, store.evenVolume, scope, ::say)
     val updater = Updater(app, api, http, store, scope, ::say)
 

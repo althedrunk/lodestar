@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +47,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +71,7 @@ import com.aldarbs.lodestar.ui.Cover
 import com.aldarbs.lodestar.ui.Go
 import com.aldarbs.lodestar.ui.Glow
 import com.aldarbs.lodestar.ui.IconButton
+import com.aldarbs.lodestar.data.Track
 import com.aldarbs.lodestar.ui.Icons
 import com.aldarbs.lodestar.ui.Ls
 import com.aldarbs.lodestar.ui.StarButton
@@ -99,6 +102,16 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
     var gestureJob by remember { mutableStateOf<Job?>(null) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    // Up next, held still after you tap a song in it: the songs above stay (dimmed) and the
+    // one you tapped lights up where it is, instead of the list jumping. It lets go as soon as
+    // the queue changes in any other way (shuffle, a new album).
+    var held by remember { mutableStateOf<List<Track>?>(null) }
+    val rows = held?.let { h ->
+        val at = h.indexOfFirst { it.id == track.id }
+        if (at >= 0 && h.drop(at + 1).map { it.id } == ui.upNext.map { it.id }) h else null
+    } ?: ui.upNext
+    if (held != null && rows !== held) SideEffect { held = null }
+    val playingAt = rows.indexOfFirst { it.id == track.id }
     val style by graph.store.visualiser.collectAsStateWithLifecycle()
     val spectrum = rememberSpectrum(graph.player.levels, active = style != "off")
 
@@ -252,24 +265,34 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
                     { graph.player.cycleRepeat() }, tint = if (ui.repeat != Player.REPEAT_MODE_OFF) c.accent else c.muted, size = 48.dp, enabled = !ui.preview,
                 )
             }
-            if (ui.upNext.isNotEmpty()) {
+            if (rows.isNotEmpty()) {
                 Spacer(Modifier.height(32.dp))
                 Text("Up next", style = Type.heading, color = c.ink, modifier = Modifier.padding(horizontal = 28.dp))
                 Spacer(Modifier.height(8.dp))
             }
         }
-        items(ui.upNext, key = { "next" + it.id }) { t ->
+        itemsIndexed(rows, key = { _, t -> "next" + t.id }) { i, t ->
+            val playing = i == playingAt
+            val past = playingAt >= 0 && i < playingAt
             Row(
-                Modifier.fillMaxWidth().clickable { graph.player.jumpTo(t.id) }.padding(horizontal = 28.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp))
+                    .background(if (playing) c.accent.copy(alpha = 0.12f) else Color.Transparent)
+                    .clickable(enabled = !playing) {
+                        if (held == null) held = listOf(track) + ui.upNext
+                        graph.player.jumpTo(t.id)
+                    }
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .graphicsLayer { alpha = if (past) 0.45f else 1f },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Cover(t.cover, Modifier.size(44.dp), size = 120)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(t.title, style = Type.bodyStrong, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(t.artist, style = Type.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(t.title, style = Type.bodyStrong, color = if (playing) c.accent else c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (playing) "Playing now" else t.artist, style = Type.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(duration(t.durationS), style = Type.small, color = c.faint)
+                if (playing) Icon(Icons.Play, null, tint = c.accent, modifier = Modifier.size(16.dp))
+                else Text(duration(t.durationS), style = Type.small, color = c.faint)
             }
         }
     }
