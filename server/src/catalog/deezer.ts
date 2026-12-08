@@ -103,6 +103,42 @@ export async function loadTrack(trackId: string): Promise<TrackRow> {
   return loaded;
 }
 
+// Other albums with the exact same recording of a song (the same ISRC), such as a soundtrack
+// or compilation carrying a single. Full albums first, then compilations, EPs and singles.
+// Each is loaded into the database like any album you open.
+export async function sameRecordingElsewhere(track: TrackRow, limit = 3): Promise<AlbumRow[]> {
+  let isrc = track.isrc;
+  if (!isrc) {
+    isrc = (await dz<DzTrack>(`/track/${raw(track.id)}`).catch(() => null))?.isrc ?? null;
+    if (isrc) run("UPDATE tracks SET isrc = ? WHERE id = ?", isrc, track.id);
+  }
+  if (!isrc) return [];
+  // The bare song name: "Atlas (From “The Hunger Games…” Soundtrack)" is searched as "Atlas".
+  const bare = track.title.replace(/\s*[([][^)\]]*[)\]]/g, "").replace(/\s+-\s+.*$/, "").trim() || track.title;
+  // A plain search: Deezer's artist:"" track:"" form finds nothing these days. Covers and
+  // karaoke versions turn up too, but never share the ISRC.
+  const q = encodeURIComponent(`${track.artist_name} ${bare}`);
+  const found = await dz<DzList<DzTrack>>(`/search/track?q=${q}&limit=40`).catch(() => ({ data: [] as DzTrack[] }));
+  const albumIds: string[] = [];
+  let checked = 0;
+  for (const t of found.data) {
+    if (!t.album || dzId(t.album.id) === track.album_id || albumIds.includes(dzId(t.album.id))) continue;
+    if (track.duration_s && Math.abs(t.duration - track.duration_s) > 3) continue;
+    // Search results don't carry the ISRC: check each likely one, a few at most.
+    if (++checked > 12) break;
+    const full = await dz<DzTrack>(`/track/${t.id}`).catch(() => null);
+    if (full?.isrc === isrc) albumIds.push(dzId(t.album.id));
+  }
+  const albums: AlbumRow[] = [];
+  for (const id of albumIds) {
+    const album = await loadAlbum(id).catch(() => null);
+    if (album) albums.push(album);
+  }
+  const rank = (type: string | null) => ({ album: 0, compile: 1, ep: 2, single: 3 } as Record<string, number>)[type ?? ""] ?? 1;
+  albums.sort((a, b) => rank(a.record_type) - rank(b.record_type) || (b.track_count ?? 0) - (a.track_count ?? 0));
+  return albums.slice(0, limit);
+}
+
 export function albumTracks(albumId: string): TrackRow[] {
   return all<TrackRow>("SELECT * FROM tracks WHERE album_id = ? ORDER BY disc, number", dzId(albumId));
 }

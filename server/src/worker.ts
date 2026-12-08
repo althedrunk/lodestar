@@ -10,6 +10,7 @@ import { request } from "./http.ts";
 import * as dysk from "./infinidysk.ts";
 import { log, message } from "./log.ts";
 import { findReleases, type Candidate } from "./sources/prowlarr.ts";
+import * as deezer from "./catalog/deezer.ts";
 import { findLookalikes, holdLookalikes } from "./lookalikes.ts";
 import { isAudio, matchFiles, readFileInfo } from "./tags.ts";
 import { formatRank, sceneMp3 } from "./sources/matching.ts";
@@ -178,16 +179,30 @@ async function startGrab(albumId: string): Promise<void> {
     chosen = Boolean(next);
   }
   next ??= worked.find((c) => !usedUp.has(c.guid));
+  // The same release posted on another indexer holds the same files: skip it too.
+  const flagged = grabs.filter((g) => flaggedGrabs.has(g.id));
+  const flaggedGuids = new Set(flagged.map((g) => g.guid));
+  const flaggedNames = new Set(flagged.map((g) => g.release.toLowerCase()));
+  const untried = (c: Candidate) => !usedUp.has(c.guid) && !blocked.has(c.guid) && !flaggedGuids.has(c.guid) && !flaggedNames.has(c.release.toLowerCase());
+  const wantedKind: QualityChoice = onlyBetter ? "lossless" : choice;
+  let fromSearch = false;
   if (!next) {
     candidates ??= await candidatesFor(album);
-    // The same release posted on another indexer holds the same files: skip it too.
-    const flagged = grabs.filter((g) => flaggedGrabs.has(g.id));
-    const flaggedGuids = new Set(flagged.map((g) => g.guid));
-    const flaggedNames = new Set(flagged.map((g) => g.release.toLowerCase()));
-    next = candidates.find((c) => !usedUp.has(c.guid) && !blocked.has(c.guid) && !flaggedGuids.has(c.guid) && !flaggedNames.has(c.release.toLowerCase())
-      && (onlyBetter ? isPreferredKind(c, "lossless") : !strict || isPreferredKind(c, choice)));
+    next = candidates.find((c) => untried(c) && (onlyBetter ? isPreferredKind(c, "lossless") : !strict || isPreferredKind(c, choice)));
+    fromSearch = Boolean(next);
   }
   candidates ??= [];
+
+  // Not out on its own in the quality you want: the same recording may be on another album, a
+  // soundtrack or compilation say. The songs are then picked out of that album as usual.
+  let carrier: AlbumRow | null = null;
+  if (!chosen && (!next || (fromSearch && !isPreferredKind(next, wantedKind)))) {
+    const elsewhere = await onOtherAlbums(album, (c) => untried(c) && isPreferredKind(c, wantedKind));
+    if (elsewhere) {
+      next = elsewhere.candidate;
+      carrier = elsewhere.album;
+    }
+  }
 
   if (!next && onlyBetter) {
     // Nothing better around: the songs keep the copy they have, and Lodestar stops looking.
@@ -213,6 +228,10 @@ async function startGrab(albumId: string): Promise<void> {
     return;
   }
 
+  if (carrier) {
+    log.info(`${album.artist_name} - ${album.title}: using "${carrier.title}", which has the same recording`);
+    note(albumId, "info", `Not out on its own as ${kindName(wantedKind)}, so taking it from "${carrier.title}", which has the same recording`);
+  }
   const created = now();
   const grab = run(
     `INSERT INTO grabs (album_id, guid, release, url, indexer, size, format, status, created_at, updated_at, chosen)
@@ -234,6 +253,29 @@ async function startGrab(albumId: string): Promise<void> {
   } catch (error) {
     fail(grabId, message(error));
   }
+}
+
+// Looks for an album's starred songs on other albums with the very same recordings (Deezer
+// ISRCs), a few albums at most, and returns the first copy of one that will do.
+async function onOtherAlbums(album: AlbumRow, ok: (c: Candidate) => boolean): Promise<{ album: AlbumRow; candidate: Candidate } | null> {
+  const tried = new Set<string>([album.id]);
+  for (const song of wantedTracks(album.id).slice(0, 3)) {
+    const others = await deezer.sameRecordingElsewhere(song).catch((e) => {
+      log.warn(`Looking for ${song.title} on other albums: ${message(e)}`);
+      return [] as AlbumRow[];
+    });
+    for (const other of others) {
+      if (tried.has(other.id) || tried.size > 3) continue;
+      tried.add(other.id);
+      const found = await findReleases(other).catch((e) => {
+        log.warn(`Searching for ${other.title}: ${message(e)}`);
+        return [] as Candidate[];
+      });
+      const pick = found.find(ok);
+      if (pick) return { album: other, candidate: pick };
+    }
+  }
+  return null;
 }
 
 function fail(grabId: number, error: string) {
