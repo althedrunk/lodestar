@@ -20,6 +20,7 @@ import { findLookalikes, lookalikeCount, lookalikesForGrab, settledLookalikes, t
 import { isAudio, matchFiles, readFileInfo, type AudioFile } from "./tags.ts";
 import { existsSync } from "node:fs";
 import { keepStarred, note, sanitize, tick } from "./worker.ts";
+import { levelSafely } from "./level.ts";
 
 const MAX_NZB_BYTES = 25 * 1024 * 1024;
 const SCAN_EVERY_MS = 60_000;
@@ -370,10 +371,14 @@ export async function confirmLookalike(id: number) {
     run("DELETE FROM lookalikes WHERE id = ?", row.id);
     throw new CopyError("That file isn't in InfiniDysk any more. Import it again to link it.", 404);
   }
+  // Its level for even volume, before it becomes playable.
+  const level = await levelSafely(row.path, row.format);
   transaction(() => {
-    run(`INSERT INTO files (track_id, path, dysk_path, grab_id, format, bitrate, sample_rate, bit_depth, size, added_at, checked_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(track_id) DO NOTHING`,
-      row.track_id, row.path, row.dysk_path, row.grab_id, row.format, row.bitrate, row.sample_rate, row.bit_depth, row.size, now(), now());
+    run(`INSERT INTO files (track_id, path, dysk_path, grab_id, format, bitrate, sample_rate, bit_depth, size, added_at, checked_at,
+           rg_gain, rg_peak, rg_source, rg_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(track_id) DO NOTHING`,
+      row.track_id, row.path, row.dysk_path, row.grab_id, row.format, row.bitrate, row.sample_rate, row.bit_depth, row.size, now(), now(),
+      level?.gain ?? null, level?.peak ?? null, level?.source ?? null, level ? now() : null);
     run(`INSERT INTO stars (track_id, starred_at, removed_at) VALUES (?, ?, NULL)
          ON CONFLICT(track_id) DO UPDATE SET removed_at = NULL`, row.track_id, now());
     run("DELETE FROM lookalikes WHERE id = ?", row.id);

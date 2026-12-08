@@ -15,6 +15,7 @@ import { isAudio, matchFiles, readFileInfo } from "./tags.ts";
 import { formatRank, sceneMp3 } from "./sources/matching.ts";
 import { checkSafely, flacCheckOn, saveCheck, wantsBetter } from "./flaccheck.ts";
 import { worthReplacing, type Check } from "./spectrum.ts";
+import { levelSafely } from "./level.ts";
 
 const SEARCH_TTL_MS = 12 * 3600 * 1000;       // reuse search results for retries within this time
 const RETRY_AFTER_MS = 12 * 3600 * 1000;      // when every release failed, search again after this
@@ -334,6 +335,14 @@ export async function keepStarred(grab: GrabRow, dir: string, takeOver = false):
       : wrong && !files.length ? `It was ${wrong === "m4a" ? "AAC" : wrong.toUpperCase()}, not ${kindName(choice)}`
       : `None of the ${audio.length} files is a starred song`);
   }
+  // Even volume: every song gets its level before it can be played, like a streaming service
+  // measuring at upload. Untagged songs are measured now (about a second each).
+  for (const [trackId, file] of keep) {
+    if (file.rgGain != null) continue;
+    const level = await levelSafely(file.path, file.format);
+    if (level) keep.set(trackId, { ...file, rgGain: level.gain, rgPeak: level.peak, rgSource: level.source });
+  }
+
   // The better copies take over: the flagged files leave first.
   if (swaps.length) await letGoOfSongs(grab.album_id, swaps);
 
@@ -346,8 +355,8 @@ export async function keepStarred(grab: GrabRow, dir: string, takeOver = false):
          ON CONFLICT(track_id) DO NOTHING`,
         trackId, file.path, file.entry.path, grab.id, file.format, file.bitrate, file.sampleRate, file.bitDepth,
         file.entry.size ?? null, now(), now(),
-        // A ReplayGain tag settles the song's level now; otherwise level.ts measures it later.
-        file.rgGain, file.rgGain != null ? file.rgPeak : null, file.rgGain != null ? "tag" : null, file.rgGain != null ? now() : null,
+        // Its level for even volume (left empty only if the file couldn't be read; level.ts retries).
+        file.rgGain, file.rgGain != null ? file.rgPeak : null, file.rgSource, file.rgGain != null ? now() : null,
       );
       const check = checks.get(trackId);
       if (check) saveCheck(trackId, check, wantsBetter(check.verdict, grab.id) ? 1 : 0);

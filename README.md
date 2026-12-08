@@ -15,7 +15,7 @@ Lodestar is your own music service. Star a song or an album and Lodestar finds i
 
 - **Star to listen.** Search for any song, album or artist. Star what you want and it's ready to play a moment later, in lossless quality where it exists.
 - **A proper player.** A full-screen player with a visualiser (Aurora, Spectrum or Halo), an equaliser and a queue.
-- **Even volume.** Every song plays at the same loudness, so you're not reaching for the volume between tracks. Lodestar uses a song's ReplayGain tag where it has one and measures the rest itself, in the background. You can turn it off in Settings.
+- **Even volume.** Every song plays at the same loudness, so you're not reaching for the volume between tracks. Like a streaming service, every song gets its level before it can be played: its ReplayGain tag where it has one, otherwise Lodestar measures it as it imports (FLAC, MP3 and AAC). You can turn it off in Settings.
 - **Discover.** New releases from artists you like, songs picked from what you star and play, similar artists and the albums chart, each with 30-second previews.
 - **Stats.** Time listened, top artists, songs and albums, streaks and more. Bring in your history from Spotify, Last.fm or ListenBrainz.
 - **Scrobbling** to Last.fm and ListenBrainz.

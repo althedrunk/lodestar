@@ -8,8 +8,9 @@ COPY web/ ./
 RUN npm run build
 
 FROM node:24-alpine
-# flac decodes a few seconds of a song for the FLAC check (spectrum.ts). It's tiny.
-RUN apk add --no-cache flac
+# flac decodes a few seconds of a song for the FLAC check (spectrum.ts); flac, mpg123 and faad
+# decode whole songs to measure their loudness for even volume (level.ts). All tiny.
+RUN apk add --no-cache flac mpg123 faad2
 WORKDIR /app
 COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force

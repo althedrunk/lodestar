@@ -1,7 +1,8 @@
 // Volume levelling: how loud each song is, so every song can play at the same level.
 // A song's ReplayGain tag is used where it has one. Otherwise its loudness is measured the way
 // ReplayGain 2 does it (EBU R128: K-weighting, 400 ms blocks, gated), by decoding the whole song
-// once. That happens in the background, one song at a time, and waits while music is playing.
+// once. Every song is levelled as it's imported, before it can be played (worker.ts, imports.ts);
+// a background pass catches songs from before this existed and any that couldn't be read then.
 // Whether to use it is each device's choice (the website's Sound settings); the server just knows.
 import { spawn } from "node:child_process";
 import { parseFile } from "music-metadata";
@@ -37,7 +38,7 @@ export async function readGainTags(path: string) {
   };
 }
 
-// ---------- Measuring (FLAC only: it's what Lodestar keeps, and flac is on hand to decode it)
+// ---------- Measuring: decode the whole song to raw PCM and meter it
 
 // One biquad stage, per channel.
 interface Stage { b: [number, number, number]; a: [number, number] }
@@ -120,10 +121,23 @@ export class Loudness {
   }
 }
 
-function measure(path: string, rate: number, channels: number, bits: number): Promise<{ gain: number; peak: number }> {
+// How to decode each kind of file to raw little-endian signed PCM on stdout.
+function decoder(format: string, path: string, channels: number): { cmd: string; args: string[]; channels: number; bits?: number } | null {
+  switch (format) {
+    case "flac": return { cmd: "flac", args: ["-d", "-c", "-s", "--force-raw-format", "--endian=little", "--sign=signed", path], channels };
+    // 16-bit stereo, whatever the file: mono plays on both sides anyway.
+    case "mp3": return { cmd: "mpg123", args: ["-q", "-s", "-e", "s16", "--stereo", path], channels: 2, bits: 16 };
+    case "m4a": return { cmd: "faad", args: ["-q", "-w", "-f", "2", "-b", "1", "-d", path], channels: Math.min(channels, 2), bits: 16 };
+    default: return null;
+  }
+}
+
+function measure(format: string, path: string, rate: number, channels: number, bits: number): Promise<{ gain: number; peak: number }> {
+  const how = decoder(format, path, channels);
+  if (!how) return Promise.reject(new Error(`Can't decode ${format} files`));
   return new Promise((resolve, reject) => {
-    const meter = new Loudness(rate, channels, bits);
-    const child = spawn("flac", ["-d", "-c", "-s", "--force-raw-format", "--endian=little", "--sign=signed", path], { stdio: ["ignore", "pipe", "pipe"] });
+    const meter = new Loudness(rate, how.channels, how.bits ?? bits);
+    const child = spawn(how.cmd, how.args, { stdio: ["ignore", "pipe", "pipe"] });
     let err = "";
     let got = 0;
     const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("Measuring took too long")); }, 20 * 60_000);
@@ -133,11 +147,30 @@ function measure(path: string, rate: number, channels: number, bits: number): Pr
     child.on("close", (code) => {
       clearTimeout(timer);
       const lufs = got ? meter.lufs() : null;
-      // flac exits non-zero on small damage but still decodes the rest; use what came out.
+      // Decoders exit non-zero on small damage but still decode the rest; use what came out.
       if (lufs != null) resolve({ gain: Math.round((TARGET_LUFS - lufs) * 100) / 100, peak: Math.round(meter.peak * 1e6) / 1e6 });
-      else reject(new Error(err.trim().split(/\n\s*\n/).pop()?.replace(/\s+/g, " ") || (got ? "Silent" : `flac exited with ${code}`)));
+      else reject(new Error(err.trim().split(/\n\s*\n/).pop()?.replace(/\s+/g, " ") || (got ? "Silent" : `${how.cmd} exited with ${code}`)));
     });
   });
+}
+
+export interface Level { gain: number; peak: number | null; source: "tag" | "measured" }
+
+// A song's level: its ReplayGain tag, or measured. Throws when the file can't be read.
+export async function levelOf(path: string, format: string | null): Promise<Level> {
+  const tags = await readGainTags(path);
+  if (tags.gain != null) return { gain: tags.gain, peak: tags.peak, source: "tag" };
+  const kind = (format ?? path.split(".").pop() ?? "").toLowerCase();
+  if (!tags.sampleRate || !tags.channels) throw new Error("Couldn't tell how the file is encoded");
+  const m = await measure(kind === "alac" ? "m4a" : kind, path, tags.sampleRate, tags.channels, tags.bits ?? 16);
+  return { ...m, source: "measured" };
+}
+
+// For imports: the level, or null (with a note in the log) so a bad read never stops an import.
+// The background pass tries again later.
+export async function levelSafely(path: string, format: string | null): Promise<Level | null> {
+  try { return await levelOf(path, format); }
+  catch (e) { log.warn(`Couldn't level ${path} yet: ${message(e)}`); return null; }
 }
 
 // ---------- The background pass over your starred songs
@@ -151,11 +184,8 @@ const failed = new Map<string, number>();
 
 export async function levelOne(file: { track_id: string; path: string; format: string | null }): Promise<void> {
   try {
-    const tags = await readGainTags(file.path);
-    if (tags.gain != null) return save(file.track_id, tags.gain, tags.peak, "tag");
-    if ((file.format ?? "").toLowerCase() !== "flac" || !tags.sampleRate || !tags.channels || !tags.bits) return save(file.track_id, null, null, null);
-    const m = await measure(file.path, tags.sampleRate, tags.channels, tags.bits);
-    save(file.track_id, m.gain, m.peak, "measured");
+    const level = await levelOf(file.path, file.format);
+    save(file.track_id, level.gain, level.peak, level.source);
   } catch (e) {
     failed.set(file.track_id, now());
     log.warn(`Couldn't level ${file.path}: ${message(e)}`);
