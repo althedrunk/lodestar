@@ -1,6 +1,6 @@
 import { api } from "../api.ts";
 import { Cover, Loading, PlayButton, Problem, Section, Tile, TrackList } from "../components.tsx";
-import { coverAt, longDuration, plural, qualityLabel } from "../format.ts";
+import { coverAt, friendlyNote, longDuration, plural, qualityLabel, untilText } from "../format.ts";
 import { useLoad, useTitle } from "../hooks.ts";
 import { Layers, Shuffle, Star } from "../icons.tsx";
 import { CopiesSheet } from "../copies.tsx";
@@ -9,13 +9,6 @@ import { useCallback, useState } from "react";
 import { latest, refreshLibrary, setAlbumStar, useLibrary } from "../library.ts";
 import { currentOf, playTracks, toggle, usePlayer } from "../player.ts";
 import { Link, albumPath, artistPath } from "../router.tsx";
-
-// Older searches stored more technical wording.
-const friendlyNote = (note: string | null) => !note || /indexers/.test(note) ? "Nothing found yet" : note;
-function untilText(at: number) {
-  const minutes = Math.max(1, Math.round((at - Date.now()) / 60000));
-  return minutes < 60 ? `in ${minutes} min` : `in about ${Math.round(minutes / 60)} h`;
-}
 
 const kind = (type: string | null) => (type === "single" ? "Single" : type === "ep" ? "EP" : type === "compile" ? "Compilation" : "Album");
 

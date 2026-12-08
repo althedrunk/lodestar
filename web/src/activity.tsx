@@ -24,7 +24,7 @@ function untilText(at: number) {
   return minutes < 60 ? `in ${minutes} min` : `in ${Math.round(minutes / 60)} h`;
 }
 
-function stageLine(s: ActivityStage): string {
+export function stageLine(s: ActivityStage): string {
   switch (s.stage) {
     case "setup": return "Waiting for Lodestar to be connected. You can do that in Settings, under Connections";
     case "waiting": return "Waiting for a free slot";

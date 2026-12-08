@@ -16,6 +16,15 @@ export function longDuration(seconds: number | null | undefined): string {
   return `${Math.floor(minutes / 60)} hr ${minutes % 60} min`;
 }
 
+// Why a search came up empty. Older searches stored more technical wording.
+export const friendlyNote = (note: string | null) => !note || /indexers/.test(note) ? "Nothing found yet" : note;
+
+// "in 20 min" or "in about 7 h", for when Lodestar next looks.
+export function untilText(at: number) {
+  const minutes = Math.max(1, Math.round((at - Date.now()) / 60000));
+  return minutes < 60 ? `in ${minutes} min` : `in about ${Math.round(minutes / 60)} h`;
+}
+
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // Deezer serves covers at any square size; pick one to suit where it's shown.

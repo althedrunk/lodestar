@@ -1100,3 +1100,27 @@ body.locked { overflow: hidden; }
 .code-steps { margin: 22px 0 0; padding: 0 0 0 20px; display: grid; gap: 8px; color: var(--soft); font-size: 14px; line-height: 1.5; }
 .code-steps li::marker { color: var(--accent); font-weight: 600; }
 .code-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--faint); }
+
+/* ---------- Missing (Your stars) ---------- */
+.meta-link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.meta-link:hover { text-decoration-color: currentColor; }
+.tab-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin-left: 8px; padding: 0 6px; border-radius: 999px; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; vertical-align: 1px; color: var(--on-accent); background: var(--accent); }
+.missing { display: flex; flex-direction: column; gap: 14px; max-width: 900px; }
+.missing-intro { margin: 0 0 4px; font-size: 14px; line-height: 1.6; color: var(--soft); }
+.missing-intro a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
+.missing-none { padding: 24px 0; }
+.missing-card { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px 8px; border-radius: 16px; border: 1px solid var(--line); background: rgb(var(--fg-rgb) / 0.025); }
+.missing-card.check, .missing-card.later { border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); }
+.missing-top { display: flex; align-items: center; gap: 12px; }
+.missing-album { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; }
+.missing-album .cover { width: 56px; height: 56px; flex: none; border-radius: 10px; }
+.missing-album > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.missing-album strong { font-size: 15.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.missing-album > span > span { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.missing-why { display: flex; flex-direction: column; gap: 4px; }
+.missing-why p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--soft); }
+.missing-why p strong { color: var(--ink); font-weight: 600; }
+.missing-busy { display: flex; align-items: center; gap: 10px; }
+.missing-busy .pulse { width: 8px; height: 8px; flex: none; }
+.missing-card .tracks { margin: 0 -10px; }
+@media (max-width: 600px) { .missing-card { padding: 14px 14px 6px; } .missing-card .tracks { margin: 0 -6px; } }

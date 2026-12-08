@@ -5,10 +5,11 @@ import { useTitle } from "../hooks.ts";
 import { Shuffle } from "../icons.tsx";
 import { useLibrary } from "../library.ts";
 import { playTracks } from "../player.ts";
-import { albumPath, artistPath, navigate, useLocation } from "../router.tsx";
+import { Link, albumPath, artistPath, navigate, useLocation } from "../router.tsx";
 import { albumGroups, artistGroups } from "../stars.ts";
+import { MissingList } from "../missing.tsx";
 
-const TABS = ["Songs", "Albums", "Artists"] as const;
+const TABS = ["Songs", "Albums", "Artists", "Missing"] as const;
 type Tab = (typeof TABS)[number];
 
 export function LibraryPage() {
@@ -21,13 +22,14 @@ export function LibraryPage() {
 
   const starred = library.tracks.filter((t) => t.starred);
   const ready = starred.filter((t) => t.state === "ready");
+  const missing = starred.length - ready.length;
 
   return (
     <div className="page">
       <header className="library-head">
         <div>
           <h1 className="page-title">Your stars</h1>
-          <span className="meta">{plural(starred.length, "song")}{ready.length < starred.length ? ` · ${starred.length - ready.length} almost ready` : ""}</span>
+          <span className="meta">{plural(starred.length, "song")}{missing > 0 && <> · <Link to="/library?show=missing" className="meta-link">{missing} not ready yet</Link></>}</span>
         </div>
         {starred.length > 0 && (
           <div className="actions">
@@ -39,10 +41,13 @@ export function LibraryPage() {
       <div className="tabs big glide" role="tablist" aria-label="Show" ref={tabGlide}>
         {TABS.map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""}
-            onClick={() => navigate(`/library?show=${t.toLowerCase()}`, { replace: true })}>{t}</button>
+            onClick={() => navigate(`/library?show=${t.toLowerCase()}`, { replace: true })}>
+            {t}{t === "Missing" && missing > 0 && <b className="tab-count">{missing}</b>}
+          </button>
         ))}
       </div>
       {!starred.length && <p className="lede">Nothing here yet. Search for music you love and tap the star.</p>}
+      {tab === "Missing" && starred.length > 0 && <MissingList starred={starred} />}
       {tab === "Songs" && starred.length > 0 && <TrackList tracks={starred} showCover showAlbum numbered={false} />}
       {tab === "Albums" && (
         <div className="grid">
