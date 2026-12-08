@@ -274,8 +274,19 @@ export async function keepStarred(grab: GrabRow, dir: string, takeOver = false):
   const entries = await dysk.walk(dir);
   const audio = entries.filter((e) => isAudio(e.name));
   const allTracks = all<TrackRow>("SELECT * FROM tracks WHERE album_id = ?", grab.album_id);
-  const files = [];
+  let files = [];
   for (const entry of audio) files.push(await readFileInfo(entry));
+  // Set to wait for lossless: a release that turns out to be MP3 or AAC is turned away, even
+  // though its name or size said FLAC. A copy you chose or uploaded is kept as it is.
+  const choice = qualityChoice();
+  let wrong: string | null = null;   // the format it really was, when turned away
+  if (!grab.chosen && !takeOver && fallbackChoice() === "wait" && choice !== "compact") {
+    const right = files.filter((f) => isPreferredKind(f, choice));
+    if (right.length < files.length) wrong = files.find((f) => !isPreferredKind(f, choice))?.format ?? null;
+    files = right;
+  }
+  const actual = files[0]?.format ?? wrong;
+  if (audio.length && actual && actual !== grab.format) run("UPDATE grabs SET format = ? WHERE id = ?", actual, grab.id);
   // Match against the whole track list, so a song is never mistaken for a neighbour.
   const matched = matchFiles(files, allTracks);
   if (takeOver) {
@@ -314,7 +325,9 @@ export async function keepStarred(grab: GrabRow, dir: string, takeOver = false):
   if (keep.size === 0 && maybe.length === 0) {
     await dysk.removeFolder(grab.nzo_id, dir).catch((e) => log.warn(`Couldn't remove ${dir}: ${message(e)}`));
     const flaggedToo = wanted.some((t) => better.has(t.id) && matched.has(t.id));
-    return fail(grab.id, flaggedToo ? "Its songs failed the FLAC check too" : `None of the ${audio.length} files is a starred song`);
+    return fail(grab.id, flaggedToo ? "Its songs failed the FLAC check too"
+      : wrong && !files.length ? `It was ${wrong === "m4a" ? "AAC" : wrong.toUpperCase()}, not ${kindName(choice)}`
+      : `None of the ${audio.length} files is a starred song`);
   }
   // The better copies take over: the flagged files leave first.
   if (swaps.length) await letGoOfSongs(grab.album_id, swaps);

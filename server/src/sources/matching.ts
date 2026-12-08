@@ -98,6 +98,9 @@ export function guessFormat(title: string, size: number | null, seconds: number 
     return { format: "mp3", bitrate: named ?? (kbps ? Math.min(kbps, 320) : null) };
   }
   if (/\b(aac|m4a)\b/.test(t)) return { format: "m4a", bitrate: kbps ? Math.min(kbps, 320) : null };
+  // Scene names (Artist-Title-WEB-2016-GROUP) always say FLAC when they are; without it
+  // they're MP3. Size can't tell here: a single's artwork and extras make it look lossless.
+  if (/-(19|20)\d\d-[a-z0-9_]+$/i.test(title.trim()) && !/\s[-–]\s/.test(title)) return { format: "mp3", bitrate: kbps ? Math.min(kbps, 320) : 320 };
   if (kbps) return kbps > 500 ? { format: "flac", bitrate: null } : { format: "mp3", bitrate: Math.min(kbps, 320) };
   if (categories.includes(3040)) return { format: "flac", bitrate: null };
   return { format: null, bitrate: null };
