@@ -261,12 +261,38 @@ async function checkImport(row: ImportRow): Promise<void> {
   });
 }
 
+// How good a copy is, to compare two: hi-res lossless, then CD-quality lossless, then lossy by
+// bitrate. A FLAC the check says was made from an MP3 or AAC counts as a good MP3, no more.
+const LOSSLESS = new Set(["flac", "wav", "aif", "aiff", "alac"]);
+function copyScore(q: { format: string | null; bitrate: number | null; sampleRate: number | null; bitDepth: number | null; verdict?: string | null }) {
+  const format = (q.format ?? "").toLowerCase();
+  const lossless = LOSSLESS.has(format) || (format === "m4a" && (q.bitrate ?? 0) > 500);
+  if (lossless && (q.verdict === "lossy" || q.verdict === "lossy-high")) return 320;
+  if (lossless) return (q.bitDepth ?? 16) > 16 || (q.sampleRate ?? 44100) > 48000 ? 3000 : 2000;
+  const kbps = q.bitrate ?? 128;
+  return kbps > 2000 ? kbps / 1000 : kbps;
+}
+// Clearly better: lossless over lossy, hi-res over CD quality, or a lossy file a good step up.
+const clearlyBetter = (next: number, had: number) => next > had && (next >= 2000 || next - had >= 32);
+
+// The songs an import holds a clearly better copy of than the one you have.
+function betterHere(matched: Map<string, AudioFile>, ids: string[]): string[] {
+  return ids.filter((id) => {
+    const had = get<{ format: string | null; bitrate: number | null; sample_rate: number | null; bit_depth: number | null; fc_verdict: string | null }>(
+      "SELECT format, bitrate, sample_rate, bit_depth, fc_verdict FROM files WHERE track_id = ?", id);
+    const next = matched.get(id);
+    if (!had || !next) return false;
+    return clearlyBetter(copyScore(next), copyScore({ format: had.format, bitrate: had.bitrate, sampleRate: had.sample_rate, bitDepth: had.bit_depth, verdict: had.fc_verdict }));
+  });
+}
+
 // Takes an import in as an album's songs. Which songs: the ones you chose (`tracks`); otherwise,
 // if it holds some songs you've starred and some you haven't, it waits for you to choose; if
 // every song in it is starred, or none are, it's all of them. It only fills songs that have no
-// file yet, so imports add up and never undo each other. When it holds nothing new: if you chose
-// it yourself (`chosen`), its copies of those songs take over from the ones you had; if it was
-// matched on its own, it waits for you.
+// file yet, so imports add up and never undo each other, except where it's clearly better quality
+// than the copy you have (FLAC over MP3, hi-res over CD): then it takes over those songs. When it
+// holds nothing new or better: if you chose it yourself (`chosen`), its copies of those songs take
+// over from the ones you had; if it was matched on its own, it waits for you.
 export async function adopt(nzoId: string, albumId: string, options: { chosen: boolean; files?: AudioFile[]; tracks?: string[] }) {
   const row = get<ImportRow>("SELECT * FROM imports WHERE nzo_id = ?", nzoId);
   if (!row) throw new CopyError("That import isn't here any more", 404);
@@ -303,8 +329,9 @@ export async function adopt(nzoId: string, albumId: string, options: { chosen: b
     return;
   } else wanted = starredHere.length ? starredHere : holds;
   const fills = wanted.filter((id) => !have.has(id));
+  const upgrades = betterHere(matched, wanted.filter((id) => have.has(id)));
 
-  if (!fills.length && !options.chosen && !onlyLookalikes) {
+  if (!fills.length && !upgrades.length && !options.chosen && !onlyLookalikes) {
     setStatus(nzoId, "needs-you", { albumId: album.id, note: `You already have its songs from ${album.title}. Use it instead, or remove it.`,
       suggestions: [{ albumId: album.id, title: album.title, artist: album.artist_name, cover: album.cover, year: album.year, matched: matched.size, files: files.length, tracks: tracks.length }] });
     return;
@@ -317,7 +344,9 @@ export async function adopt(nzoId: string, albumId: string, options: { chosen: b
     album.id, `infinidysk:${nzoId}`, row.name, files[0]?.format ?? null, nzoId, row.dir, at, at,
   ).lastInsertRowid);
   // Nothing new in it and you chose it: it takes over those songs from the copy you had.
-  const swapped = fills.length || !wanted.length ? 0 : await letGoOfSongs(album.id, wanted);
+  // Otherwise only the songs it has a clearly better copy of change over.
+  const swapped = !fills.length && options.chosen && wanted.length ? await letGoOfSongs(album.id, wanted)
+    : upgrades.length ? await letGoOfSongs(album.id, upgrades) : 0;
   transaction(() => {
     for (const trackId of wanted) {
       if (starred.has(trackId)) continue;
@@ -337,7 +366,10 @@ export async function adopt(nzoId: string, albumId: string, options: { chosen: b
   const songs = `${kept} ${kept === 1 ? "song" : "songs"}`;
   const check = held ? ` · ${held} ${held === 1 ? "file" : "files"} to check` : "";
   const said = kept === 0 && held ? `${held === 1 ? "A file" : `${held} files`} to check for ${album.title}`
-    : swapped ? `Now playing ${songs} on ${album.title} from this copy${check}` : `Added ${songs} to ${album.title}${check}`;
+    : fills.length && upgrades.length ? `Added ${songs} to ${album.title}, ${upgrades.length} of them in better quality than before${check}`
+    : upgrades.length ? `Now playing ${songs} on ${album.title} from this better copy${check}`
+    : swapped ? `Now playing ${songs} on ${album.title} from this copy${check}`
+    : `Added ${songs} to ${album.title}${check}`;
   setStatus(nzoId, "adopted", { albumId: album.id, note: said });
   note(album.id, "ok", `Added from InfiniDysk: "${row.name}"`);
   kick();
