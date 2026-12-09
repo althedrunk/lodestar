@@ -76,9 +76,10 @@ class Library(
             }
             throw e
         } finally {
-            if (tracks.any { it.state == "finding" }) {
+            val finding = tracks.any { it.state == "finding" }
+            if (finding || tracks.any { it.upgrade == "looking" }) {
                 poll = scope.launch {
-                    delay(5000)
+                    delay(if (finding) 5000 else 15000)
                     runCatching { refresh() }
                 }
             }
@@ -118,6 +119,24 @@ class Library(
                 runCatching { refresh() }
                 for (id in ids) pending.remove(id)
                 emit()
+            }
+        }
+    }
+
+    // Your stars, Quality: ask for a better copy of a song below your quality, or keep it.
+    fun findBetter(t: Track) = qualityAction(t, "Looking for a better copy of ${t.title}") { api.findBetter(t.id) }
+    fun keepCopy(t: Track) = qualityAction(t, "Keeping ${t.title} as it is") { api.keepCopy(t.id) }
+
+    private fun qualityAction(t: Track, done: String, call: suspend () -> Unit) {
+        scope.launch {
+            try {
+                call()
+                say(done)
+            } catch (e: SignedOut) {
+            } catch (e: Exception) {
+                say("Couldn't do that for ${t.title}. Try again in a moment.")
+            } finally {
+                runCatching { refresh() }
             }
         }
     }

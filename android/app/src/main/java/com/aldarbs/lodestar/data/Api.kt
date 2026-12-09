@@ -95,6 +95,8 @@ class Api(private val http: OkHttpClient, private val store: Store, private val 
         })
     }
     suspend fun lookAgain(albumId: String) { call("/api/albums/${seg(albumId)}/look-again", "POST") }
+    suspend fun findBetter(trackId: String) { call("/api/tracks/${seg(trackId)}/flac-check/better", "POST") }
+    suspend fun keepCopy(trackId: String) { call("/api/tracks/${seg(trackId)}/flac-check/keep", "POST") }
 
     suspend fun nowPlaying(id: String) { call("/api/tracks/${seg(id)}/now-playing", "POST") }
     suspend fun played(id: String, startedAt: Long) {

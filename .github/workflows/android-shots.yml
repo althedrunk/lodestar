@@ -8,10 +8,10 @@ on:
   workflow_dispatch:
     inputs:
       script:
-        description: "shots.sh for every screen, or upnext.sh for the quick Up next check"
+        description: "Which script in android/tools/shots to run"
         default: shots.sh
         type: choice
-        options: [shots.sh, upnext.sh]
+        options: [shots.sh]
 
 jobs:
   shots:

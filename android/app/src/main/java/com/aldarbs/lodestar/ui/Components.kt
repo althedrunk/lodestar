@@ -282,6 +282,7 @@ fun TrackRow(
     showArtist: Boolean = true,
     sub: String? = null,
     rank: Int? = null,
+    line: Boolean = true,
 ) {
     val c = Ls.colors
     val ready = track.starred && track.ready
@@ -296,7 +297,7 @@ fun TrackRow(
                 onClick = onPlay,
                 onLongClick = if (saves != null && ready) { { saves.open(SaveTarget.song(track)) } } else null,
             )
-            .rowLine(c.line)
+            .then(if (line) Modifier.rowLine(c.line) else Modifier)
             .padding(start = 20.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

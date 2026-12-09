@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,10 +46,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.rememberUpdatedState
-import com.aldarbs.lodestar.BuildConfig
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -106,39 +101,6 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
     var gestureJob by remember { mutableStateOf<Job?>(null) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    // Up next starts with the song playing now, highlighted. Tapping a song further down holds
-    // the list still: the songs above stay (dimmed) and the one you tapped lights up where it
-    // is, instead of the list jumping. The player only lists the next 50 songs, so new ones
-    // arriving at the end are fine; the hold lets go when the queue changes some other way
-    // (shuffle, a new album).
-    var held by remember { mutableStateOf<List<Track>?>(null) }
-    val heldRows = held?.let { h ->
-        val at = h.indexOfFirst { it.id == track.id }
-        val rest = h.drop(at + 1)
-        val n = minOf(rest.size, ui.upNext.size)
-        if (at >= 0 && rest.take(n).map { it.id } == ui.upNext.take(n).map { it.id }) h.take(at + 1) + ui.upNext else null
-    }
-    if (held != null && heldRows == null) SideEffect { held = null }
-    val rows = heldRows ?: if (ui.upNext.isEmpty()) emptyList() else listOf(track) + ui.upNext
-    val playingAt = rows.indexOfFirst { it.id == track.id }
-    // Where the tapped song sat on screen. If anything above it changes height (a longer title
-    // at the top), the list is put back so the song stays under your finger.
-    var anchor by remember { mutableStateOf<Pair<Any, Int>?>(null) }
-    LaunchedEffect(track.id) {
-        val (key, offset) = anchor ?: return@LaunchedEffect
-        anchor = null
-        withFrameNanos { }
-        val now = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return@LaunchedEffect
-        if (now.offset != offset) list.scrollBy((now.offset - offset).toFloat())
-    }
-    // Debug builds only: where each Up next row sits, for the emulator check (tools/shots/upnext.sh).
-    val playingId by rememberUpdatedState(track.id)
-    if (BuildConfig.DEBUG) LaunchedEffect(Unit) {
-        snapshotFlow {
-            "now=$playingId pad=${list.layoutInfo.beforeContentPadding} " + list.layoutInfo.visibleItemsInfo.filter { (it.key as? String)?.startsWith("next") == true }
-                .joinToString(" ") { "${it.key}|${it.offset}|${it.size}" }
-        }.collect { android.util.Log.d("LodestarUpNext", it) }
-    }
     val style by graph.store.visualiser.collectAsStateWithLifecycle()
     val spectrum = rememberSpectrum(graph.player.levels, active = style != "off")
 
@@ -192,9 +154,6 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
                     close()
                 }
             }
-            axis == SwipeAxis.Vertical && distance.y < -threshold -> springBack {
-                if (ui.upNext.isNotEmpty()) scope.launch { list.animateScrollToItem(1) }
-            }
             else -> springBack()
         }
     }
@@ -203,7 +162,7 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 0.55f to c.bg.copy(alpha = 0.35f), 1f to c.bg.copy(alpha = 0.9f))))
     when (style) {
         "aurora" -> Aurora(spectrum, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(maxHeight * 0.44f))
-        "spectrum" -> SpectrumBars(spectrum, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(maxHeight * 0.36f))
+        "spectrum" -> SpectrumBars(spectrum, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(maxHeight * 0.26f))
     }
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -291,36 +250,6 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
                     when (ui.repeat) { Player.REPEAT_MODE_ALL -> "Repeat: all"; Player.REPEAT_MODE_ONE -> "Repeat: one"; else -> "Repeat: off" },
                     { graph.player.cycleRepeat() }, tint = if (ui.repeat != Player.REPEAT_MODE_OFF) c.accent else c.muted, size = 48.dp, enabled = !ui.preview,
                 )
-            }
-            if (rows.isNotEmpty()) {
-                Spacer(Modifier.height(32.dp))
-                Text("Up next", style = Type.heading, color = c.ink, modifier = Modifier.padding(horizontal = 28.dp))
-                Spacer(Modifier.height(8.dp))
-            }
-        }
-        itemsIndexed(rows, key = { _, t -> "next" + t.id }) { i, t ->
-            val playing = i == playingAt
-            val past = playingAt >= 0 && i < playingAt
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp))
-                    .background(if (playing) c.accent.copy(alpha = 0.12f) else Color.Transparent)
-                    .clickable(enabled = !playing) {
-                        anchor = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "next" + t.id }?.let { it.key to it.offset }
-                        if (held == null) held = rows
-                        graph.player.jumpTo(t.id)
-                    }
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .graphicsLayer { alpha = if (past) 0.45f else 1f },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Cover(t.cover, Modifier.size(44.dp), size = 120)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(t.title, style = Type.bodyStrong, color = if (playing) c.accent else c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (playing) "Playing now" else t.artist, style = Type.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (playing) Icon(Icons.Play, null, tint = c.accent, modifier = Modifier.size(16.dp))
-                else Text(duration(t.durationS), style = Type.small, color = c.faint)
             }
         }
     }
@@ -507,21 +436,22 @@ private fun Aurora(spectrum: Spectrum, modifier: Modifier) {
 @Composable
 private fun SpectrumBars(spectrum: Spectrum, modifier: Modifier) {
     val c = Ls.colors
-    val strength = if (c.night) 1f else 0.8f
+    // Kept quiet: a soft glow behind the controls, not a meter to watch.
+    val strength = if (c.night) 0.55f else 0.45f
     Canvas(modifier) {
         spectrum.frame // redraw whenever the levels move
         val count = AudioLevels.BANDS
         val gutter = 14.dp.toPx()
         val slot = (size.width - gutter * 2) / count
-        val bar = slot * 0.58f
+        val bar = slot * 0.44f
         val floor = 3.dp.toPx()
         for (b in 0 until count) {
-            val h = floor + spectrum.level[b] * (size.height - floor) * 0.92f
+            val h = floor + spectrum.level[b] * (size.height - floor) * 0.8f
             val x = gutter + b * slot + (slot - bar) / 2f
             drawRoundRect(
                 Brush.verticalGradient(
-                    0f to c.accent.copy(alpha = 0.5f * strength),
-                    1f to c.accent.copy(alpha = 0.06f * strength),
+                    0f to c.accent.copy(alpha = 0.4f * strength),
+                    1f to c.accent.copy(alpha = 0.03f * strength),
                     startY = size.height - h, endY = size.height,
                 ),
                 topLeft = Offset(x, size.height - h),

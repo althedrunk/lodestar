@@ -8,6 +8,10 @@ import kotlinx.serialization.json.JsonArray
 @Serializable
 data class Quality(val format: String? = null, val bitrate: Int? = null, val sampleRate: Int? = null, val bitDepth: Int? = null)
 
+// The FLAC check's verdict, only sent when something looks wrong.
+@Serializable
+data class FlacFlag(val verdict: String = "")
+
 @Serializable
 data class TrackStage(val stage: String, val format: String? = null, val hires: Boolean = false, val progress: Double? = null)
 
@@ -31,6 +35,11 @@ data class Track(
     val stage: TrackStage? = null,
     // dB to play it at for even volume (the server measures every song).
     val gain: Double? = null,
+    // Below the quality chosen in Settings, and whether Lodestar is looking for better:
+    // none, looking, none-found or kept.
+    val short: Boolean = false,
+    val upgrade: String? = null,
+    val check: FlacFlag? = null,
 ) {
     val ready get() = state == "ready"
 }

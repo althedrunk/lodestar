@@ -42,7 +42,6 @@ import com.aldarbs.lodestar.ui.Loading
 import com.aldarbs.lodestar.ui.Ls
 import com.aldarbs.lodestar.ui.LsButton
 import com.aldarbs.lodestar.ui.Tile
-import com.aldarbs.lodestar.ui.rowLine
 import com.aldarbs.lodestar.ui.TrackRow
 import com.aldarbs.lodestar.ui.Type
 import com.aldarbs.lodestar.ui.plural
@@ -50,6 +49,21 @@ import com.aldarbs.lodestar.ui.rowLine
 import androidx.compose.runtime.LaunchedEffect
 import com.aldarbs.lodestar.ui.SaveMark
 import com.aldarbs.lodestar.ui.sizeText
+import com.aldarbs.lodestar.ui.IconButton
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.ImeAction
+import java.text.Normalizer
+
+// Searching your stars: every word has to be in the song, artist or album name, ignoring
+// case and accents, so "beyonce halo" finds Halo by Beyoncé.
+private fun plain(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKD).replace(Regex("\\p{M}+"), "").lowercase()
+private fun Track.matches(words: List<String>): Boolean {
+    val hay = plain("$title $artist ${album ?: ""}")
+    return words.all { it in hay }
+}
 
 private data class AlbumGroup(val id: String, val title: String, val artist: String, val cover: String?, val songs: Int, val whole: Boolean)
 private data class ArtistGroup(val id: String?, val name: String, val cover: String?, val songs: Int)
@@ -66,10 +80,17 @@ fun LibraryScreen(graph: Graph, go: Go) {
     // Another page (or the screenshot script) can ask for a tab, say Downloaded.
     val wantTab by graph.libraryTab.collectAsStateWithLifecycle()
     LaunchedEffect(wantTab) { wantTab?.let { tab = it; graph.libraryTab.value = null } }
+    var query by rememberSaveable { mutableStateOf("") }
+    val words = plain(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
     val savedSongs = downloads.saved.values.sortedByDescending { it.savedAt }.map { it.track.copy(starred = true) }
         .filter { lib.offline || it.id in lib.starred }
+        .filter { words.isEmpty() || it.matches(words) }
 
-    val songs = lib.tracks.filter { it.id in lib.starred }.map { it.copy(starred = true) }.sortedByDescending { it.starredAt ?: 0 }
+    val allSongs = lib.tracks.filter { it.id in lib.starred }.map { it.copy(starred = true) }.sortedByDescending { it.starredAt ?: 0 }
+    val songs = if (words.isEmpty()) allSongs else allSongs.filter { it.matches(words) }
+    // Below the quality chosen in Settings; the ones you chose to keep go last.
+    val lower = songs.filter { it.ready && it.short }.sortedBy { it.upgrade == "kept" }
+    val lowerCount = allSongs.count { it.ready && it.short && it.upgrade != "kept" }
     val albums = songs.groupBy { it.albumId }.map { (id, list) ->
         val first = list.first()
         AlbumGroup(id, first.album ?: first.title, first.artist, first.cover, list.size, first.albumTrackCount != null && list.size >= first.albumTrackCount)
@@ -81,12 +102,12 @@ fun LibraryScreen(graph: Graph, go: Go) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 20.dp, bottom = 28.dp)) {
         item {
             val ready = if (tab == "saved") savedSongs else songs.filter { it.ready }
-            val almost = songs.size - songs.count { it.ready }
+            val almost = allSongs.size - allSongs.count { it.ready }
             Text("Your stars", style = Type.title, color = c.ink, modifier = Modifier.padding(horizontal = 20.dp))
             Spacer(Modifier.height(6.dp))
             Text(
                 if (lib.offline) "No connection. Showing what's on this phone."
-                else listOfNotNull(plural(songs.size, "song"), if (almost > 0) "$almost almost ready" else null).joinToString(" · "),
+                else listOfNotNull(plural(allSongs.size, "song"), if (almost > 0) "$almost almost ready" else null).joinToString(" · "),
                 style = Type.body, color = c.muted, modifier = Modifier.padding(horizontal = 20.dp),
             )
             Spacer(Modifier.height(18.dp))
@@ -97,17 +118,36 @@ fun LibraryScreen(graph: Graph, go: Go) {
             Spacer(Modifier.height(22.dp))
             Box(Modifier.fillMaxWidth()) {
                 Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp).fillMaxWidth().height(1.dp).background(c.line))
-                Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                    for ((id, label) in listOf("songs" to "Songs", "albums" to "Albums", "artists" to "Artists", "saved" to "Downloaded")) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                    for ((id, label) in listOf("songs" to "Songs", "albums" to "Albums", "artists" to "Artists", "quality" to "Quality", "saved" to "Downloaded")) {
                         Column(Modifier.clickable { tab = id }) {
-                            Text(label, style = Type.row, color = if (tab == id) c.ink else c.faint)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(label, style = Type.row, color = if (tab == id) c.ink else c.faint)
+                                if (id == "quality" && lowerCount > 0) {
+                                    Spacer(Modifier.width(6.dp))
+                                    Box(Modifier.clip(RoundedCornerShape(50)).background(c.accent).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                                        Text("$lowerCount", style = Type.small, color = c.onAccent)
+                                    }
+                                }
+                            }
                             Spacer(Modifier.height(10.dp))
                             Box(Modifier.width(if (tab == id) 24.dp else 0.dp).height(2.dp).background(c.accent))
                         }
                     }
                 }
             }
+            if (allSongs.isNotEmpty() || savedSongs.isNotEmpty() || query.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Field(query, { query = it }, "Search your stars", Modifier.weight(1f), imeAction = ImeAction.Search)
+                    if (query.isNotEmpty()) IconButton(Icons.Close, "Clear the search", { query = "" })
+                }
+            }
             Spacer(Modifier.height(10.dp))
+            if (words.isNotEmpty() && (if (tab == "saved") savedSongs.isEmpty() else songs.isEmpty())) {
+                Spacer(Modifier.height(8.dp))
+                Lede("Nothing ${if (tab == "saved") "downloaded" else "in your stars"} matches \u201c${query.trim()}\u201d.")
+            }
         }
         if (!lib.loaded) {
             item { Loading() }
@@ -150,13 +190,30 @@ fun LibraryScreen(graph: Graph, go: Go) {
             items(savedSongs, key = { "saved-" + it.id }) { t -> SongLine(graph, t, savedSongs, player.current?.id == t.id, player.playing) }
             return@LazyColumn
         }
-        if (songs.isEmpty()) {
+        if (allSongs.isEmpty()) {
             item { Spacer(Modifier.height(12.dp)); Lede("Nothing here yet. Star songs and albums from Search or Discover and they'll gather here.") }
             return@LazyColumn
         }
+        if (songs.isEmpty()) return@LazyColumn
         when (tab) {
             "songs" -> {
                 items(songs, key = { it.id }) { t -> SongLine(graph, t, songs, player.current?.id == t.id, player.playing) }
+            }
+            "quality" -> {
+                item {
+                    val open = lower.count { it.upgrade != "kept" }
+                    Text(
+                        when {
+                            lower.isEmpty() && words.isEmpty() -> "Every song you've starred meets the quality you chose in Settings."
+                            lower.isEmpty() -> "None of these are below your quality."
+                            open == 0 -> "You chose to keep these as they are."
+                            else -> "${plural(open, "song")} ${if (open == 1) "is" else "are"} below the quality you chose in Settings. " +
+                                "${if (open == 1) "It plays as it is" else "They play as they are"}. Looking for a better copy also tries other albums with the same recording."
+                        },
+                        style = Type.body, color = c.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                }
+                items(lower, key = { "q-" + it.id }) { t -> QualityLine(graph, t, lower, player.current?.id == t.id, player.playing) }
             }
             "albums" -> {
                 items(albums.chunked(2), key = { row -> row.first().id }) { row ->
@@ -196,4 +253,46 @@ private fun SongLine(graph: Graph, t: Track, all: List<Track>, current: Boolean,
         showCover = true,
         sub = listOfNotNull(t.artist, t.album).joinToString(" · "),
     )
+}
+
+// One song below your quality: what it is, where Lodestar has got to, and what you can do.
+@Composable
+private fun QualityLine(graph: Graph, t: Track, all: List<Track>, current: Boolean, playing: Boolean) {
+    val c = Ls.colors
+    val what = when {
+        t.check?.verdict == "lossy" || t.check?.verdict == "lossy-high" -> "A FLAC probably made from an MP3 or AAC"
+        else -> t.quality?.let { q ->
+            val kbps = q.bitrate?.let { b -> " ${if (b > 2000) b / 1000 else b} kbps" } ?: ""
+            "Playing as ${(if (q.format == "m4a") "AAC" else q.format ?: "unknown").uppercase()}$kbps"
+        } ?: "Playing from a copy of unknown quality"
+    }
+    val stands = when (t.upgrade) {
+        "looking" -> "Looking for a better copy now."
+        "none-found" -> "No better copy found the last time Lodestar looked."
+        "kept" -> "You chose to keep this copy."
+        else -> null
+    }
+    Column(Modifier.fillMaxWidth().rowLine(c.line)) {
+        TrackRow(
+            t, current = current, playing = playing,
+            onPlay = { if (current) graph.player.toggle() else graph.player.playTracks(all, t.id) },
+            onStar = { graph.library.setTrackStar(t.id, !t.starred) },
+            showCover = true,
+            sub = listOfNotNull(t.artist, t.album).joinToString(" · "),
+            line = false,
+        )
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp)) {
+            Text(listOfNotNull("$what.", stands).joinToString(" "), style = Type.small, color = c.muted)
+            if (t.upgrade != "looking") {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LsButton(
+                        if (t.upgrade == "none-found" || t.upgrade == "kept") "Look again" else "Look for a better copy",
+                        { graph.library.findBetter(t) }, primary = false,
+                    )
+                    if (t.upgrade != "kept") LsButton("Keep this one", { graph.library.keepCopy(t) }, primary = false)
+                }
+            }
+        }
+    }
 }
