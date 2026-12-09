@@ -6,6 +6,13 @@ These words appear in the app's update card, once after updating, and on the Git
 so write them for the person using the app. A version tag won't build without its section.
 -->
 
+## 0.5.0
+
+- You can now search your stars. Type in the box at the top of Your stars to find a song, album or artist.
+- A new Quality tab in Your stars lists any songs below the quality you chose in Settings, with a button to look for a better copy.
+- The player now shows just the song that's playing, without the Up next list.
+- The Spectrum visualiser is softer, so it sits quietly behind the controls.
+
 ## 0.4.1
 
 - Fixed Up next still jumping when you tapped a song while playing a long list, such as all your stars.
