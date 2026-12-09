@@ -1,6 +1,13 @@
-# Lodestar ✦
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.png">
+    <img alt="Lodestar" src="docs/logo-light.png" height="72">
+  </picture>
+  <br>
+  <em>Music you hear, never store.</em>
+</p>
 
-*Music you hear, never store.*
+---
 
 Lodestar is your own music service. Star a song or an album and Lodestar finds it on Usenet, streams it in through [InfiniDysk](https://github.com/infinidysk) and plays it to your browser, your phone and your car. Nothing is downloaded to your server: the songs you star simply become playable.
 
