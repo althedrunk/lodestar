@@ -14,6 +14,8 @@ export interface Track {
   gain?: number | null;   // dB to play it at for even volume
   stage?: TrackStage | null;
   check?: FlacFlag | null;
+  short?: boolean;               // below the quality you chose (Your stars, Lower quality)
+  upgrade?: FlacUpgrade | null;  // whether Lodestar is looking for a better copy
 }
 
 // The FLAC check (Settings, FLAC check). A song only carries one when something looks wrong.

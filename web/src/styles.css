@@ -88,6 +88,8 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: -0.0
 .tabs.glide button.on { border-bottom-color: transparent; }
 .tabs.big { padding: 0; gap: 26px; font-size: 15px; border-bottom: 1px solid var(--line); margin-top: -8px; }
 .tabs.big button { padding-bottom: 10px; margin-bottom: -1px; }
+.tabs.big button { white-space: nowrap; flex: none; }
+@media (max-width: 600px) { .tabs.big { gap: 20px; } }
 .li-list { display: flex; flex-direction: column; gap: 2px; margin-top: -4px; }
 .li { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 10px; transition: background 0.15s; }
 .li:hover { background: rgb(var(--fg-rgb) / 0.05); }
@@ -333,6 +335,12 @@ img.cover.loading { opacity: 0; color: transparent; }
 .artist-head h1 { font-size: clamp(40px, 6vw, 76px); line-height: 1; overflow-wrap: anywhere; }
 .library-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
 .library-head > div:first-child { display: flex; flex-direction: column; gap: 6px; }
+.library-search { display: flex; align-items: center; gap: 10px; max-width: 420px; height: 42px; margin: 0 0 18px; padding: 0 6px 0 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: rgb(var(--fg-rgb) / 0.04); color: var(--muted); }
+.library-search:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, transparent); color: var(--ink); }
+.library-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; outline: none; }
+.library-search input::placeholder { color: var(--faint); }
+.library-search input::-webkit-search-cancel-button { display: none; }
+.library-search .icon { width: 30px; height: 30px; }
 
 /* ---------- States ---------- */
 .loading { display: flex; align-items: center; gap: 12px; color: var(--muted); padding: 40px 0; }

@@ -26,7 +26,7 @@ import { all, get, now, run, transaction, type AlbumRow, type TrackRow } from ".
 import * as dysk from "./infinidysk.ts";
 import { log, message } from "./log.ts";
 import { checkView, findBetter, FlacError, flacSummary, keepIt, saveFlacSettings, spectrumFor, startScan, stopScan, upgradeName } from "./flaccheck.ts";
-import { suspicious } from "./spectrum.ts";
+import { suspicious, worthReplacing } from "./spectrum.ts";
 import { albumStage, fallbackChoice, qualityChoice, recentEvents, tick, trackState, wantedAlbums } from "./worker.ts";
 
 const MIME: Record<string, string> = {
@@ -55,7 +55,17 @@ function trackView(t: TrackRow, album?: AlbumRow) {
     gain: file ? playGain(file.rg_gain, file.rg_peak) ?? typicalGain() : null,
     // The FLAC check, only when it found something.
     check: file && suspicious(file.fc_verdict) ? { ...checkView(file)!, upgrade: upgradeName(file.fc_upgrade) } : null,
+    // Below the quality you chose, and whether Lodestar is looking for better (Your stars, Quality).
+    short: file ? shortOfQuality(file) : false,
+    upgrade: file ? upgradeName(file.fc_upgrade) : null,
   };
+}
+
+// A copy that falls short of the quality you chose: not FLAC when you asked for lossless or
+// hi-res, or a FLAC the check says was made from an MP3 or AAC. Choosing compact, anything goes.
+function shortOfQuality(file: FileRow): boolean {
+  if (qualityChoice() === "compact") return false;
+  return (file.format ?? "").toLowerCase() !== "flac" || worthReplacing(file.fc_verdict);
 }
 
 // The friendly part of what the worker is doing for a song's album (the Activity panel has the rest).
