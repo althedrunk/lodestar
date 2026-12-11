@@ -134,12 +134,15 @@ private fun PhoneSignIn(graph: TvGraph, usePassword: () -> Unit) {
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 
     Row(
-        Modifier.fillMaxSize().padding(horizontal = 112.dp),
+        Modifier.fillMaxSize().padding(horizontal = 112.dp, vertical = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(96.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(28.dp)) {
-            Text("Lodestar", style = Headline.copy(fontSize = 24.sp), color = c.ink)
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(com.aldarbs.lodestar.tv.R.drawable.wordmark), contentDescription = "Lodestar",
+                modifier = Modifier.height(36.dp),
+            )
             Text("Sign in with your phone", style = Headline.copy(fontSize = 52.sp, lineHeight = 56.sp, letterSpacing = (-1.9).sp), color = c.ink)
             Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Step(1, "Point your phone's camera at the code")
