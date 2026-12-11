@@ -44,9 +44,9 @@ class Message(val text: String, val action: String? = null, val run: (() -> Unit
 
 class Graph(private val app: Application) {
     val scope = MainScope()
-    val store = Store(app)
+    val store = Store(app, BuildConfig.DEFAULT_SERVER)
     val cookies = StoredCookies(store)
-    val http = buildHttp(cookies)
+    val http = buildHttp(cookies, "Lodestar-Android/${BuildConfig.VERSION_NAME}")
 
     private val _messages = MutableSharedFlow<Message>(extraBufferCapacity = 8)
     val messages: SharedFlow<Message> = _messages.asSharedFlow()
@@ -68,7 +68,10 @@ class Graph(private val app: Application) {
     val downloads = Downloads(app, store, ::say)
     val plays = PlayLog(store)
     val library = Library(api, downloads, scope, ::say, ::offer)
-    val player = PlayerHub(app, api, http, downloads, plays, store.evenVolume, scope, ::say)
+    val player = PlayerHub(
+        app, api, http, downloads::playable, com.aldarbs.lodestar.data.OfflineCovers::find,
+        com.aldarbs.lodestar.playback.PlaybackService::class.java, plays, store.evenVolume, scope, ::say,
+    )
     val updater = Updater(app, api, http, store, scope, ::say)
 
     // On launch: with a saved session, check it's still good. Without a signal, carry on as

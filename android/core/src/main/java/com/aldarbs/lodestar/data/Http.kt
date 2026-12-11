@@ -2,7 +2,6 @@
 // sign-in cookie, which is kept on the phone so you stay signed in (180 days, renewed as you use it).
 package com.aldarbs.lodestar.data
 
-import com.aldarbs.lodestar.BuildConfig
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -44,11 +43,12 @@ class StoredCookies(private val store: Store) : CookieJar {
     fun reload() = synchronized(lock) { cookies = load() }
 }
 
-fun buildHttp(cookies: StoredCookies): OkHttpClient = OkHttpClient.Builder()
+// userAgent names the app and its version, like "Lodestar-Android/0.5.0".
+fun buildHttp(cookies: StoredCookies, userAgent: String): OkHttpClient = OkHttpClient.Builder()
     .cookieJar(cookies)
     .connectTimeout(15, TimeUnit.SECONDS)
     .readTimeout(30, TimeUnit.SECONDS)
     .addInterceptor { chain ->
-        chain.proceed(chain.request().newBuilder().header("User-Agent", "Lodestar-Android/${BuildConfig.VERSION_NAME}").build())
+        chain.proceed(chain.request().newBuilder().header("User-Agent", userAgent).build())
     }
     .build()
