@@ -58,6 +58,28 @@ class Graph(private val app: Application) {
     private val _online = MutableStateFlow(true)
     val online: StateFlow<Boolean> = _online.asStateFlow()
 
+    // A TV's sign-in code, opened from the phone's camera, waiting for you to approve it.
+    val tvRequest = MutableStateFlow<com.aldarbs.lodestar.data.PairCode?>(null)
+
+    // Signs the TV in: a new sign-in from the server, sent to the TV. Null when it worked,
+    // otherwise what went wrong.
+    suspend fun approveTv(code: com.aldarbs.lodestar.data.PairCode): String? {
+        val login = try {
+            api.addDevice(code.name)
+        } catch (e: ApiError) {
+            return e.message
+        }
+        val gift = com.aldarbs.lodestar.data.PairGift(store.server, login.cookie, login.session, login.maxAgeDays, login.user?.name)
+        if (!TvLink.send(code, gift)) {
+            // The TV never got it, so don't leave an unused sign-in behind.
+            runCatching { api.devices().firstOrNull { it.name == code.name }?.let { api.removeDevice(it.id) } }
+            return "Couldn't reach the TV. Check it's on the same Wi-Fi and still showing its code."
+        }
+        tvRequest.value = null
+        say("${code.name} is signed in")
+        return null
+    }
+
     // Asks the Library page to show a tab (say "saved" for Downloaded).
     val libraryTab = MutableStateFlow<String?>(null)
 

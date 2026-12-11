@@ -92,6 +92,7 @@ fun Root(graph: Graph, activity: Activity) {
             Auth.Out -> SignInScreen(graph)
             is Auth.In -> Shell(graph, activity)
         }
+        if (auth is Auth.In) TvApproval(graph)
         Messages(graph)
     }
 }

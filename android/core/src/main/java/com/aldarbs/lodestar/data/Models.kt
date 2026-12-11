@@ -199,3 +199,12 @@ data class LooseSong(
     val albumId: String?,
     val albumTitle: String?,
 )
+
+@Serializable
+data class DeviceLogin(val cookie: String, val session: String, val maxAgeDays: Int = 180, val user: User? = null)
+
+@Serializable
+data class Device(val id: String, val name: String, val createdAt: Long = 0, val lastSeen: Long = 0)
+
+@Serializable
+data class DevicesReply(val devices: List<Device> = emptyList())
