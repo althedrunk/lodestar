@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="night">#0B0D14</color>
+    <color name="mark">#EDEFF5</color>
+    <color name="polar">#8CC8FF</color>
+
+    <style name="Theme.LodestarTv" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/night</item>
+    </style>
+</resources>

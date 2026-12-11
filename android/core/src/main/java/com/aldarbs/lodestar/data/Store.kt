@@ -7,15 +7,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-val DEFAULT_SERVER: String = com.aldarbs.lodestar.BuildConfig.DEFAULT_SERVER
-
 data class Look(val theme: String, val accent: String)
 
-class Store(context: Context) {
+// defaultServer: the address to use before one is set (debug builds point at the stand-in).
+class Store(context: Context, private val defaultServer: String = "") {
     private val prefs = context.getSharedPreferences("lodestar", Context.MODE_PRIVATE)
 
     var server: String
-        get() = prefs.getString("server", null) ?: DEFAULT_SERVER
+        get() = prefs.getString("server", null) ?: defaultServer
         set(value) = prefs.edit { putString("server", value.trimEnd('/')) }
 
     var cookies: Set<String>

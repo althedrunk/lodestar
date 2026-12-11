@@ -64,5 +64,10 @@ object Icons {
     val Mark = solid("mark", STAR_PATH)
     val Close = line("close", "M6.5 6.5l11 11M17.5 6.5l-11 11", width = 2f)
     val Download = line("download", "M12 4v11", "M7.5 10.5L12 15l4.5-4.5", "M5 19.5h14", width = 2f)
+    val Stats = line("stats", "M5 20V11M12 20V4M19 20v-6", width = 2f)
+    val Expand = line("expand", "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", width = 2f)
+    val Note = line("note", "M9 18V5l11-2v13", circle(6.5f, 18f, 2.5f), circle(17.5f, 16f, 2.5f))
+    val Mic = line("mic", rect(9f, 3f, 6f, 11f, 3f), "M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21")
+    val Erase = line("erase", "M9 5h11v14H9l-6-7z", "M12.5 9.5l5 5M17.5 9.5l-5 5")
     val Tick = line("tick", "M5 12.5l4.5 4.5L19 7.5", width = 2.6f)
 }

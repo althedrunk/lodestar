@@ -10,6 +10,11 @@ on:
     paths: ["android/**", ".github/workflows/android.yml", "scripts/whats-new.py"]
     tags: ["android-v*"]
   workflow_dispatch:
+    inputs:
+      prerelease:
+        description: "Also publish this build as a GitHub pre-release with this tag (e.g. tv-preview); replaces one of the same name"
+        required: false
+        default: ""
 
 jobs:
   build:
@@ -65,11 +70,15 @@ jobs:
           test -f "$apk"
           mkdir -p out
           cp "$apk" out/lodestar.apk
+          # The TV app, built alongside and signed with the same key.
+          cp tv/build/outputs/apk/release/tv-release.apk out/lodestar-tv.apk
           # Refuse to ship anything not signed with the Lodestar release key.
           signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
           "$signer" verify --print-certs out/lodestar.apk | tee "$RUNNER_TEMP/certs.txt"
           grep -qi "SHA-256 digest: 80889957f790e5ada41bdd61fe94829a4bd84df26acab4478f53c97f574c99d8" "$RUNNER_TEMP/certs.txt" \
             || { echo "The APK is not signed with the release key"; exit 1; }
+          "$signer" verify --print-certs out/lodestar-tv.apk | grep -qi "SHA-256 digest: 80889957f790e5ada41bdd61fe94829a4bd84df26acab4478f53c97f574c99d8" \
+            || { echo "The TV APK is not signed with the release key"; exit 1; }
           size=$(stat -c %s out/lodestar.apk)
           sum=$(sha256sum out/lodestar.apk | cut -d' ' -f1)
           at=$(($(date +%s) * 1000))
@@ -94,5 +103,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           { python3 ../scripts/whats-new.py release "${{ steps.version.outputs.name }}"; cat ../.github/android-release-notes.md; } > "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" out/lodestar.apk out/latest.json \
-            --title "Lodestar for Android ${{ steps.version.outputs.name }} (phone app)" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" out/lodestar.apk out/lodestar-tv.apk out/latest.json \
+            --title "Lodestar for Android ${{ steps.version.outputs.name }} (phone and TV apps)" --notes-file "$RUNNER_TEMP/notes.md"
+
+      # A test build to install by link (TV: Downloader) before a proper release. Pre-releases
+      # never count as "latest": the TV app only offers them with test builds turned on.
+      - name: Make a pre-release when asked
+        if: github.event_name == 'workflow_dispatch' && inputs.prerelease != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.prerelease }}
+        run: |
+          [[ "$TAG" =~ ^[a-z0-9.-]+$ ]] || { echo "Pre-release names are lower-case letters, numbers, dots and dashes"; exit 1; }
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" out/lodestar.apk out/lodestar-tv.apk out/latest.json --prerelease --target "$GITHUB_SHA" \
+            --title "Test build ${{ steps.version.outputs.name }}" \
+            --notes "A test build from ${GITHUB_REF_NAME} (${GITHUB_SHA::7}), not a release. TV app: https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/lodestar-tv.apk"

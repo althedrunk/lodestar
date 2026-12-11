@@ -76,6 +76,12 @@ class Api(private val http: OkHttpClient, private val store: Store, private val 
 
     suspend fun signOut() { runCatching { call("/api/session", "DELETE") } }
 
+    // A new sign-in for another device (a TV), handed back to give to it. See Pairing.kt.
+    suspend fun addDevice(name: String): DeviceLogin =
+        json.decodeFromString(call("/api/devices", "POST", buildJsonObject { put("name", name) }))
+    suspend fun devices(): List<Device> = get<DevicesReply>("/api/devices").devices
+    suspend fun removeDevice(id: String) { call("/api/devices/${seg(id)}", "DELETE") }
+
     suspend fun home(): Home = get("/api/home")
     suspend fun library(): List<Track> = get<LibraryReply>("/api/library").tracks
     suspend fun discover(): DiscoverReply = get("/api/discover")
@@ -102,6 +108,10 @@ class Api(private val http: OkHttpClient, private val store: Store, private val 
     suspend fun played(id: String, startedAt: Long) {
         call("/api/tracks/${seg(id)}/played", "POST", buildJsonObject { put("startedAt", startedAt) })
     }
+
+    // Listening stats for a period: "30d", "year", "all" or a year like "2025".
+    suspend fun stats(period: String, tz: String): Stats =
+        get("/api/stats?period=${URLEncoder.encode(period, "UTF-8")}&tz=${URLEncoder.encode(tz, "UTF-8")}")
 
     suspend fun preferences(): Preferences = get("/api/preferences")
     suspend fun setQuality(quality: String): Preferences =

@@ -27,8 +27,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.aldarbs.lodestar.data.Api
-import com.aldarbs.lodestar.data.Downloads
-import com.aldarbs.lodestar.data.OfflineCovers
 import com.aldarbs.lodestar.data.PlayLog
 import com.aldarbs.lodestar.data.SignedOut
 import com.aldarbs.lodestar.data.LooseSong
@@ -59,11 +57,16 @@ data class PlayerUi(
     val visible get() = current != null
 }
 
+// localSong: a song kept on this device (a file: address), if there is one.
+// localCover: a cover kept on this device for a cover address, if there is one.
+// service: the app's PlaybackService, which the player binds to so it keeps playing.
 class PlayerHub(
     private val context: Context,
     private val api: Api,
     http: OkHttpClient,
-    private val downloads: Downloads,
+    private val localSong: (String) -> String?,
+    private val localCover: (String?) -> java.io.File?,
+    private val service: Class<*>,
     private val plays: PlayLog,
     private val evenVolume: StateFlow<Boolean>,
     private val scope: CoroutineScope,
@@ -163,7 +166,7 @@ class PlayerHub(
     // Binds to PlaybackService so it runs (and can keep playing in the background).
     private fun connect() {
         if (controller != null) return
-        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        val token = SessionToken(context, ComponentName(context, service))
         controller = MediaController.Builder(context, token).buildAsync()
     }
 
@@ -177,7 +180,7 @@ class PlayerHub(
                 .setTitle(track.title)
                 .setArtist(track.artist)
                 .setAlbumTitle(track.album)
-                .setArtworkUri(OfflineCovers.find(track.cover)?.let(Uri::fromFile) ?: coverUrl(track.cover, 500)?.let(Uri::parse))
+                .setArtworkUri(localCover(track.cover)?.let(Uri::fromFile) ?: coverUrl(track.cover, 500)?.let(Uri::parse))
                 .setIsPlayable(true)
                 .setIsBrowsable(false)
                 .build(),
@@ -185,7 +188,7 @@ class PlayerHub(
         .build()
 
     private fun songItems(tracks: List<Track>) = tracks.map { t ->
-        item(t, downloads.playable(t.id) ?: api.streamUrl(t.id))
+        item(t, localSong(t.id) ?: api.streamUrl(t.id))
     }
 
     // Android Auto (and other controllers) choose songs through the media session, which sets

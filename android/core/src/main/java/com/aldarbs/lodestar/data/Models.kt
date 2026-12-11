@@ -199,3 +199,42 @@ data class LooseSong(
     val albumId: String?,
     val albumTitle: String?,
 )
+
+@Serializable
+data class DeviceLogin(val cookie: String, val session: String, val maxAgeDays: Int = 180, val user: User? = null)
+
+@Serializable
+data class Device(val id: String, val name: String, val createdAt: Long = 0, val lastSeen: Long = 0)
+
+@Serializable
+data class DevicesReply(val devices: List<Device> = emptyList())
+
+// /api/stats, the parts the TV shows.
+@Serializable
+data class StatsTotals(val listens: Int = 0, val minutes: Int = 0, val artists: Int = 0, val songs: Int = 0, val albums: Int = 0)
+
+@Serializable
+data class StatsArtist(val name: String, val listens: Int = 0, val minutes: Int = 0, val id: String? = null, val picture: String? = null)
+
+@Serializable
+data class StatsSong(val title: String, val artist: String, val listens: Int = 0, val albumId: String? = null, val cover: String? = null)
+
+@Serializable
+data class StatsAlbum(val title: String, val artist: String, val listens: Int = 0, val id: String? = null, val cover: String? = null)
+
+@Serializable
+data class StatsStreak(val days: Int = 0)
+
+@Serializable
+data class StatsFacts(val daysListened: Int = 0, val perDay: Double = 0.0, val streak: StatsStreak = StatsStreak())
+
+@Serializable
+data class Stats(
+    val period: String = "",
+    val years: List<Int> = emptyList(),
+    val totals: StatsTotals = StatsTotals(),
+    val artists: List<StatsArtist> = emptyList(),
+    val songs: List<StatsSong> = emptyList(),
+    val albums: List<StatsAlbum> = emptyList(),
+    val facts: StatsFacts = StatsFacts(),
+)

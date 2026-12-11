@@ -242,6 +242,12 @@ if (!(db.prepare("PRAGMA table_info(sessions)").all() as Array<{ name: string }>
   db.exec("DROP TABLE sessions; CREATE TABLE sessions (id_hash TEXT PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL);");
 }
 
+// Sessions made for another device (a TV signed in from the phone) carry its name, so you can
+// see and sign them out in Settings. Browser sign-ins leave it empty.
+if (!(db.prepare("PRAGMA table_info(sessions)").all() as Array<{ name: string }>).some((c) => c.name === "device")) {
+  db.exec("ALTER TABLE sessions ADD COLUMN device TEXT");
+}
+
 // Grabs remember whether you chose the copy yourself (from the Copies sheet).
 if (!(db.prepare("PRAGMA table_info(grabs)").all() as Array<{ name: string }>).some((c) => c.name === "chosen")) {
   db.exec("ALTER TABLE grabs ADD COLUMN chosen INTEGER NOT NULL DEFAULT 0");

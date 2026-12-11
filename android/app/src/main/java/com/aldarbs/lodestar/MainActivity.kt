@@ -21,6 +21,8 @@ class MainActivity : ComponentActivity() {
 
     // Debug builds: `am start ... --es shot <command>` from the screenshot script.
     private fun steer(intent: Intent?) {
+        // A TV's sign-in code, opened from the camera (lodestar://pair?...).
+        com.aldarbs.lodestar.data.PairCode.parse(intent?.data)?.let { graph.tvRequest.value = it }
         if (BuildConfig.DEBUG) intent?.getStringExtra("shot")?.let(graph::shot)
     }
 
