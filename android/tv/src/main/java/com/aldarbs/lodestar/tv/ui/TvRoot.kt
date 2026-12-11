@@ -244,14 +244,18 @@ private fun PillButton(text: String, modifier: Modifier = Modifier, filled: Bool
 
 // ---- Signed in
 
-private enum class Screen { Home, Player, FullScreen }
+private enum class Screen { Home, Player, FullScreen, Settings }
 
 @Composable
 private fun Signed(graph: TvGraph, activity: ComponentActivity) {
     var screen by remember { mutableStateOf(Screen.Home) }
     val ui by graph.player.ui.collectAsStateWithLifecycle()
     when (screen) {
-        Screen.Home -> Home(graph, ui, activity) { screen = Screen.Player }
+        Screen.Home -> Home(graph, ui, activity, openSettings = { screen = Screen.Settings }) { screen = Screen.Player }
+        Screen.Settings -> {
+            BackHandler { screen = Screen.Home }
+            SettingsScreen(graph, activity)
+        }
         Screen.Player -> {
             BackHandler { screen = Screen.Home }
             Player(graph, ui) { screen = Screen.FullScreen }
@@ -264,7 +268,7 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
 }
 
 @Composable
-private fun Home(graph: TvGraph, ui: PlayerUi, activity: ComponentActivity, openPlayer: () -> Unit) {
+private fun Home(graph: TvGraph, ui: PlayerUi, activity: ComponentActivity, openSettings: () -> Unit, openPlayer: () -> Unit) {
     val c = Ls.colors
     val update by graph.updater.available.collectAsStateWithLifecycle()
     val progress by graph.updater.progress.collectAsStateWithLifecycle()
@@ -285,7 +289,11 @@ private fun Home(graph: TvGraph, ui: PlayerUi, activity: ComponentActivity, open
                 PillButton(label, filled = true) { graph.updater.install(activity) }
                 Spacer(Modifier.width(16.dp))
             }
-            if (ui.current != null) PillButton("Now playing: ${ui.current?.title}", onClick = openPlayer)
+            if (ui.current != null) {
+                PillButton("Now playing: ${ui.current?.title}", onClick = openPlayer)
+                Spacer(Modifier.width(16.dp))
+            }
+            PillButton("Settings", onClick = openSettings)
         }
         Spacer(Modifier.height(24.dp))
         when {
@@ -452,5 +460,62 @@ private fun FullScreen(graph: TvGraph, ui: PlayerUi, close: () -> Unit) {
                 Text(ui.current?.artist ?: "", style = Body.copy(fontSize = 26.sp), color = c.ink)
             }
         }
+    }
+}
+
+// ---- Settings: updates, and who this TV is signed in as.
+
+@Composable
+private fun SettingsScreen(graph: TvGraph, activity: ComponentActivity) {
+    val c = Ls.colors
+    val updater = graph.updater
+    val state by updater.state.collectAsStateWithLifecycle()
+    val progress by updater.progress.collectAsStateWithLifecycle()
+    val tests by updater.testBuilds.collectAsStateWithLifecycle()
+    val auth by graph.auth.collectAsStateWithLifecycle()
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { first.requestFocus() }
+        if (state == com.aldarbs.lodestar.tv.UpdateState.Idle) updater.check()
+    }
+    val version = com.aldarbs.lodestar.tv.BuildConfig.VERSION_NAME
+    Column(Modifier.fillMaxSize().padding(horizontal = 112.dp, vertical = 64.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        Text("Settings", style = Headline.copy(fontSize = 44.sp), color = c.ink)
+        Spacer(Modifier.height(8.dp))
+
+        Text("Updates", style = Headline.copy(fontSize = 26.sp), color = c.ink)
+        Text("Lodestar for TV $version", style = Body.copy(fontSize = 18.sp), color = c.soft)
+        val line = when (val s = state) {
+            com.aldarbs.lodestar.tv.UpdateState.Idle, com.aldarbs.lodestar.tv.UpdateState.Checking -> "Looking for updates…"
+            com.aldarbs.lodestar.tv.UpdateState.UpToDate -> "You're up to date."
+            com.aldarbs.lodestar.tv.UpdateState.Failed -> "Couldn't reach GitHub to look for updates. Check the TV's connection."
+            is com.aldarbs.lodestar.tv.UpdateState.Available ->
+                "Version ${s.release.versionName} is ready to install" + if (s.test) " (a test build)." else "."
+        }
+        Text(line, style = Body.copy(fontSize = 18.sp), color = c.muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            val available = state as? com.aldarbs.lodestar.tv.UpdateState.Available
+            if (available != null) {
+                val label = progress?.let { "Downloading ${(it * 100).toInt()}%" } ?: "Update to ${available.release.versionName}"
+                PillButton(label, Modifier.focusRequester(first), filled = true) { updater.install(activity) }
+                PillButton("Check again") { updater.check() }
+            } else {
+                PillButton("Check for updates", Modifier.focusRequester(first)) { updater.check() }
+            }
+            PillButton(if (tests) "Test builds: on" else "Test builds: off") { updater.setTestBuilds(!tests) }
+        }
+        Text(
+            "Test builds are early versions for trying new things. They can have rough edges.",
+            style = Body.copy(fontSize = 15.sp), color = c.muted,
+        )
+
+        Spacer(Modifier.height(16.dp))
+        Text("Account", style = Headline.copy(fontSize = 26.sp), color = c.ink)
+        val name = (auth as? TvAuth.In)?.user?.name?.takeIf { it.isNotBlank() }
+        Text(
+            (if (name != null) "Signed in as $name" else "Signed in") + " to ${graph.store.server.removePrefix("https://").removePrefix("http://")}",
+            style = Body.copy(fontSize = 18.sp), color = c.soft,
+        )
+        PillButton("Sign out of this TV") { graph.signOut() }
     }
 }

@@ -30,7 +30,7 @@ sealed interface TvAuth {
     data class In(val user: User?) : TvAuth
 }
 
-class TvGraph(app: Application) {
+class TvGraph(private val app: Application) {
     val scope = MainScope()
     val store = Store(app)
     val cookies = StoredCookies(store)
@@ -53,7 +53,7 @@ class TvGraph(app: Application) {
         plays, store.evenVolume, scope, ::say,
     )
 
-    val updater = TvUpdater(scope, ::say)
+    val updater = TvUpdater(app, scope, ::say)
 
     fun start() {
         updater.check()
