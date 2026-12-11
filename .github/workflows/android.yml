@@ -98,5 +98,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           { python3 ../scripts/whats-new.py release "${{ steps.version.outputs.name }}"; cat ../.github/android-release-notes.md; } > "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" out/lodestar.apk out/latest.json \
-            --title "Lodestar for Android ${{ steps.version.outputs.name }} (phone app)" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" out/lodestar.apk out/lodestar-tv.apk out/latest.json \
+            --title "Lodestar for Android ${{ steps.version.outputs.name }} (phone and TV apps)" --notes-file "$RUNNER_TEMP/notes.md"

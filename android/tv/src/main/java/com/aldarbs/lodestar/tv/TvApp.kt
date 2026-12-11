@@ -53,7 +53,10 @@ class TvGraph(app: Application) {
         plays, store.evenVolume, scope, ::say,
     )
 
+    val updater = TvUpdater(scope, ::say)
+
     fun start() {
+        updater.check()
         if (store.cookies.isEmpty()) {
             _auth.value = TvAuth.Out
             return

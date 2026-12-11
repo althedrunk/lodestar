@@ -82,6 +82,16 @@ On first launch, type your server's address on the sign-in screen, then sign in 
 
 **Android Auto:** Android Auto only lists apps from the Play Store until you allow others. Open Android Auto's settings on your phone, tap **Version** about ten times to turn on developer settings, then tick **Unknown sources** in the developer settings.
 
+## The TV app
+
+Lodestar for Android TV (tested on the NVIDIA Shield) is a separate, lighter app built for the remote. Each release on GitHub carries it as `lodestar-tv.apk`.
+
+1. On the TV, install **Downloader** by AFTVnews from the Play Store.
+2. Open this address in Downloader (or a short code made for it with the [AFTVnews URL shortener](https://www.aftvnews.com/?p=34920)): `https://github.com/althedrunk/lodestar/releases/latest/download/lodestar-tv.apk`. Android asks once to let Downloader install apps.
+3. Open Lodestar on the TV and point your phone's camera at the QR code. The phone app asks you to approve, and the TV signs in by itself. Your phone and TV need to be on the same Wi-Fi; signing in with a password works too.
+
+The TV app checks GitHub for a newer release each time it opens and offers to update itself. Signed-in TVs can be signed out from your server (`DELETE /api/devices/:id`, see [the API](docs/api.md)).
+
 ### Building the app yourself
 
 The app is built by GitHub Actions (`.github/workflows/android.yml`) on every push that changes `android/`, and a tag like `android-v0.1.0` makes a release. To build your own:

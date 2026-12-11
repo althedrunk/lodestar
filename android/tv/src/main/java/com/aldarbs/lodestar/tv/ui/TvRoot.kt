@@ -84,7 +84,7 @@ fun TvRoot(graph: TvGraph, activity: ComponentActivity) {
         when (auth) {
             TvAuth.Checking -> Unit
             TvAuth.Out -> SignIn(graph)
-            is TvAuth.In -> Signed(graph)
+            is TvAuth.In -> Signed(graph, activity)
         }
         Note(graph, Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp))
     }
@@ -247,11 +247,11 @@ private fun PillButton(text: String, modifier: Modifier = Modifier, filled: Bool
 private enum class Screen { Home, Player, FullScreen }
 
 @Composable
-private fun Signed(graph: TvGraph) {
+private fun Signed(graph: TvGraph, activity: ComponentActivity) {
     var screen by remember { mutableStateOf(Screen.Home) }
     val ui by graph.player.ui.collectAsStateWithLifecycle()
     when (screen) {
-        Screen.Home -> Home(graph, ui) { screen = Screen.Player }
+        Screen.Home -> Home(graph, ui, activity) { screen = Screen.Player }
         Screen.Player -> {
             BackHandler { screen = Screen.Home }
             Player(graph, ui) { screen = Screen.FullScreen }
@@ -264,8 +264,10 @@ private fun Signed(graph: TvGraph) {
 }
 
 @Composable
-private fun Home(graph: TvGraph, ui: PlayerUi, openPlayer: () -> Unit) {
+private fun Home(graph: TvGraph, ui: PlayerUi, activity: ComponentActivity, openPlayer: () -> Unit) {
     val c = Ls.colors
+    val update by graph.updater.available.collectAsStateWithLifecycle()
+    val progress by graph.updater.progress.collectAsStateWithLifecycle()
     var tracks by remember { mutableStateOf<List<Track>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
@@ -278,6 +280,11 @@ private fun Home(graph: TvGraph, ui: PlayerUi, openPlayer: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(start = 64.dp, end = 64.dp, top = 40.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Your stars", style = Headline.copy(fontSize = 34.sp), color = c.ink, modifier = Modifier.weight(1f))
+            update?.let { u ->
+                val label = progress?.let { "Downloading ${(it * 100).toInt()}%" } ?: "Update to ${u.versionName.substringBefore("-")}"
+                PillButton(label, filled = true) { graph.updater.install(activity) }
+                Spacer(Modifier.width(16.dp))
+            }
             if (ui.current != null) PillButton("Now playing: ${ui.current?.title}", onClick = openPlayer)
         }
         Spacer(Modifier.height(24.dp))
