@@ -27,11 +27,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -69,6 +64,7 @@ import com.aldarbs.lodestar.tv.PairReceiver
 import com.aldarbs.lodestar.tv.TvAuth
 import com.aldarbs.lodestar.tv.TvGraph
 import com.aldarbs.lodestar.ui.Aurora
+import com.aldarbs.lodestar.ui.Icons
 import com.aldarbs.lodestar.ui.Ls
 import com.aldarbs.lodestar.ui.Sora
 import com.aldarbs.lodestar.ui.Geist
@@ -351,9 +347,9 @@ private fun Player(graph: TvGraph, ui: PlayerUi, fullScreen: () -> Unit) {
                 Progress(ui)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RoundButton(Icons.Filled.SkipPrevious, "Previous", 60) { graph.player.previous() }
-                    RoundButton(if (ui.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (ui.playing) "Pause" else "Play", 80, filled = true, modifier = Modifier.focusRequester(play)) { graph.player.toggle() }
-                    RoundButton(Icons.Filled.SkipNext, "Next", 60) { graph.player.next() }
+                    RoundButton(Icons.Prev, "Previous", 60) { graph.player.previous() }
+                    RoundButton(if (ui.playing) Icons.Pause else Icons.Play, if (ui.playing) "Pause" else "Play", 80, filled = true, modifier = Modifier.focusRequester(play)) { graph.player.toggle() }
+                    RoundButton(Icons.Next, "Next", 60) { graph.player.next() }
                     Spacer(Modifier.width(20.dp))
                     FullScreenButton(fullScreen)
                 }
