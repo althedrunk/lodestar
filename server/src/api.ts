@@ -7,7 +7,8 @@ import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
 import {
   actingUser, changePassword, checkNewAccount, checkSignIn, clientAddress, createFirstAccount, endOtherSessions, endSession,
-  noteFailure, publicUser, sessionUser, signedIn, signInLocked, startSession, userCount,
+  endDevice, listDevices, noteFailure, publicUser, SESSION_COOKIE, SESSION_MAX_AGE_DAYS, sessionUser, signedIn, signInLocked,
+  startDeviceSession, startSession, userCount,
 } from "./auth.ts";
 import * as scrobbling from "./scrobble.ts";
 import { blockCopy, CopyError, listCopies, lookAgain, unblockCopy, useCopy } from "./copies.ts";
@@ -158,6 +159,32 @@ app.get("/api/session", (c) => {
 
 app.delete("/api/session", (c) => {
   endSession(c);
+  return c.json({ ok: true });
+});
+
+// ---- Devices signed in from the phone (a TV scans a code; the phone approves it here).
+// Only a signed-in person can add one, not the scripts token, since the device acts as them.
+app.post("/api/devices", async (c) => {
+  const user = sessionUser(c);
+  if (!user) return c.json({ error: "Sign in on this device first" }, 403);
+  const body = await c.req.json<{ name?: unknown }>().catch(() => ({}) as { name?: unknown });
+  const name = String(body.name ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
+  if (!name) return c.json({ error: "Give the device a name" }, 400);
+  const session = startDeviceSession(user.id, name);
+  log.info(`${user.username} signed in ${name}`);
+  return c.json({ cookie: SESSION_COOKIE, session, maxAgeDays: SESSION_MAX_AGE_DAYS, user: publicUser(user) });
+});
+
+app.get("/api/devices", (c) => {
+  const user = sessionUser(c);
+  if (!user) return c.json({ devices: [] });
+  return c.json({ devices: listDevices(user.id) });
+});
+
+app.delete("/api/devices/:id", (c) => {
+  const user = sessionUser(c);
+  if (!user) return c.json({ error: "Sign in on this device first" }, 403);
+  if (!endDevice(user.id, c.req.param("id"))) return c.json({ error: "That device isn't signed in" }, 404);
   return c.json({ ok: true });
 });
 

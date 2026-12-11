@@ -11,6 +11,9 @@ Sign-in: the first visit creates the only account (`POST /api/register`); sign-u
 | `GET /api/setup` | whether the first account still needs creating |
 | `POST /api/register` | create the first account: `{ name, username, password }` |
 | `POST /api/session` | sign in with `{ username, password }`; `GET` says who's signed in, `DELETE` signs out |
+| `POST /api/devices` | sign in another device (a TV approved from the phone) as you: `{ name }` gives `{ cookie, session, maxAgeDays, user }`, a new session for the device to keep as that cookie. Needs a signed-in session, not the token |
+| `GET /api/devices` | devices signed in that way: `{ devices: [{ id, name, createdAt, lastSeen }] }` |
+| `DELETE /api/devices/:id` | sign one of them out |
 | `GET /api/home` | the album to jump back into, the banner's spotlights (jump back in, a new release from your artists, this week in an earlier year, a favourite gone quiet), recent stars, most played |
 | `GET /api/discover` | Discover: new releases from your artists, songs picked for you, similar artists and the albums chart, in the sections and order saved in preferences (`discover`) |
 | `GET /api/preview/:id` | a song's 30-second preview, passed through from Deezer |
