@@ -13,6 +13,8 @@ import com.aldarbs.lodestar.data.ApiError
 import com.aldarbs.lodestar.data.PairGift
 import com.aldarbs.lodestar.data.PlayLog
 import com.aldarbs.lodestar.data.SignedOut
+import com.aldarbs.lodestar.data.Track
+import com.aldarbs.lodestar.data.AlbumDetail
 import com.aldarbs.lodestar.data.Store
 import com.aldarbs.lodestar.data.StoredCookies
 import com.aldarbs.lodestar.data.User
@@ -55,6 +57,79 @@ class TvGraph(private val app: Application) {
 
     val updater = TvUpdater(app, scope, ::say)
 
+    // Which of your signed-in devices is this TV, so Settings can say so. The server knows a
+    // device by the start of its sign-in's SHA-256, so the TV keeps the same.
+    private val prefs = app.getSharedPreferences("tv", android.content.Context.MODE_PRIVATE)
+    val deviceId: String? get() = prefs.getString("deviceId", null)
+
+    // Your stars, kept here so every screen shows the same and updates when you star something.
+    private val _library = MutableStateFlow<List<Track>?>(null)
+    val library: StateFlow<List<Track>?> = _library.asStateFlow()
+    private val _starred = MutableStateFlow<Set<String>>(emptySet())
+    val starred: StateFlow<Set<String>> = _starred.asStateFlow()
+    // Goes up after each change to your stars, so open pages can look again.
+    private val _starChanges = MutableStateFlow(0)
+    val starChanges: StateFlow<Int> = _starChanges.asStateFlow()
+
+    fun refreshLibrary() {
+        scope.launch {
+            runCatching { api.library() }.onSuccess { tracks ->
+                _library.value = tracks
+                _starred.value = tracks.filter { it.starred }.map { it.id }.toSet()
+            }
+        }
+    }
+
+    private fun changed() {
+        _starChanges.value++
+        refreshLibrary()
+    }
+
+    // Hold OK on a song: star it, or take it out of your stars.
+    fun toggleSong(id: String, title: String) {
+        scope.launch {
+            try {
+                if (id in _starred.value) {
+                    api.unstarTrack(id)
+                    _starred.value = _starred.value - id
+                    say("Took $title out of your stars")
+                } else {
+                    api.starTrack(id)
+                    _starred.value = _starred.value + id
+                    say("Starred $title. It'll be ready to play in a moment")
+                }
+                changed()
+            } catch (e: ApiError) {
+                say(e.message ?: "Couldn't change that star")
+            }
+        }
+    }
+
+    // Hold OK on an album: star every song on it, or, when all are starred, unstar them.
+    fun toggleAlbum(album: AlbumDetail) {
+        val all = album.tracks.isNotEmpty() && album.tracks.all { it.id in _starred.value }
+        toggleAlbum(album.id, album.title, all, album.tracks.map { it.id })
+    }
+
+    fun toggleAlbum(id: String, title: String, starredNow: Boolean, trackIds: List<String> = emptyList()) {
+        scope.launch {
+            try {
+                if (starredNow) {
+                    api.unstarAlbum(id)
+                    _starred.value = _starred.value - trackIds.toSet()
+                    say("Took $title out of your stars")
+                } else {
+                    api.starAlbum(id)
+                    _starred.value = _starred.value + trackIds
+                    say("Starred $title. Lodestar is getting it ready")
+                }
+                changed()
+            } catch (e: ApiError) {
+                say(e.message ?: "Couldn't change that star")
+            }
+        }
+    }
+
     fun start() {
         updater.check()
         if (store.cookies.isEmpty()) {
@@ -70,7 +145,10 @@ class TvGraph(private val app: Application) {
                 // The server can't be reached right now: stay signed in, the screens say so.
                 TvAuth.In(store.userName?.let { User(it, "") })
             }
-            if (_auth.value is TvAuth.In) scope.launch { plays.flush(api) }
+            if (_auth.value is TvAuth.In) {
+                scope.launch { plays.flush(api) }
+                refreshLibrary()
+            }
         }
     }
 
@@ -92,6 +170,8 @@ class TvGraph(private val app: Application) {
         store.server = gift.server
         cookies.reload()
         cookies.adopt(gift.cookie, gift.session, gift.maxAgeDays)
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(gift.session.toByteArray())
+        prefs.edit().putString("deviceId", hash.joinToString("") { "%02x".format(it) }.take(16)).apply()
         scope.launch {
             val user = runCatching { api.session() }.getOrNull()
             signedIn(user ?: User(gift.userName ?: "", ""))
@@ -102,12 +182,16 @@ class TvGraph(private val app: Application) {
         store.userName = user.name
         _auth.value = TvAuth.In(user)
         scope.launch { plays.flush(api) }
+        refreshLibrary()
     }
 
     private fun signedOut() {
         if (_auth.value == TvAuth.Out) return
         player.clear()
         cookies.clear()
+        prefs.edit().remove("deviceId").apply()
+        _library.value = null
+        _starred.value = emptySet()
         _auth.value = TvAuth.Out
     }
 

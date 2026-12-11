@@ -109,6 +109,10 @@ class Api(private val http: OkHttpClient, private val store: Store, private val 
         call("/api/tracks/${seg(id)}/played", "POST", buildJsonObject { put("startedAt", startedAt) })
     }
 
+    // Listening stats for a period: "30d", "year", "all" or a year like "2025".
+    suspend fun stats(period: String, tz: String): Stats =
+        get("/api/stats?period=${URLEncoder.encode(period, "UTF-8")}&tz=${URLEncoder.encode(tz, "UTF-8")}")
+
     suspend fun preferences(): Preferences = get("/api/preferences")
     suspend fun setQuality(quality: String): Preferences =
         json.decodeFromString(call("/api/preferences", "PATCH", buildJsonObject { put("quality", quality) }))

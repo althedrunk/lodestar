@@ -80,9 +80,10 @@ fun rememberSpectrum(levels: AudioLevels, active: Boolean): Spectrum {
 // rising from the bottom of the screen, shaped by the music from bass (left) to treble
 // (right). The taller wave is fainter so the two read as depth.
 @Composable
-fun Aurora(spectrum: Spectrum, modifier: Modifier) {
+fun Aurora(spectrum: Spectrum, modifier: Modifier, loud: Boolean = false) {
     val c = Ls.colors
-    val strength = if (c.night) 1f else 0.8f
+    // Loud: the TV's full screen, where the visualiser is the whole picture.
+    val strength = (if (c.night) 1f else 0.8f) * (if (loud) 2.2f else 1f)
     Canvas(modifier) {
         spectrum.frame // redraw whenever the levels move
         val w = size.width
@@ -108,7 +109,7 @@ fun Aurora(spectrum: Spectrum, modifier: Modifier) {
             drawPath(
                 path,
                 Brush.verticalGradient(0f to c.accent, 1f to c.accent.copy(alpha = 0f), startY = h * (1f - scale), endY = h),
-                alpha = alpha * strength,
+                alpha = (alpha * strength).coerceAtMost(1f),
             )
         }
         wave(0.95f, 0.18f)
@@ -119,10 +120,11 @@ fun Aurora(spectrum: Spectrum, modifier: Modifier) {
 // Spectrum: a row of rounded bars rising from the bottom of the screen, bass on the left,
 // treble on the right, each fading towards its foot.
 @Composable
-fun SpectrumBars(spectrum: Spectrum, modifier: Modifier) {
+fun SpectrumBars(spectrum: Spectrum, modifier: Modifier, loud: Boolean = false) {
     val c = Ls.colors
-    // Kept quiet: a soft glow behind the controls, not a meter to watch.
-    val strength = if (c.night) 0.55f else 0.45f
+    // Kept quiet: a soft glow behind the controls, not a meter to watch. Loud is for the TV's
+    // full screen, where it's the whole picture.
+    val strength = if (loud) 2.2f else if (c.night) 0.55f else 0.45f
     Canvas(modifier) {
         spectrum.frame // redraw whenever the levels move
         val count = AudioLevels.BANDS
@@ -135,8 +137,8 @@ fun SpectrumBars(spectrum: Spectrum, modifier: Modifier) {
             val x = gutter + b * slot + (slot - bar) / 2f
             drawRoundRect(
                 Brush.verticalGradient(
-                    0f to c.accent.copy(alpha = 0.4f * strength),
-                    1f to c.accent.copy(alpha = 0.03f * strength),
+                    0f to c.accent.copy(alpha = (0.4f * strength).coerceAtMost(1f)),
+                    1f to c.accent.copy(alpha = (0.03f * strength).coerceAtMost(1f)),
                     startY = size.height - h, endY = size.height,
                 ),
                 topLeft = Offset(x, size.height - h),
