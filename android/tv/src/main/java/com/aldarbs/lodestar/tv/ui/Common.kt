@@ -55,8 +55,9 @@ val Headline = TextStyle(fontFamily = Sora, fontWeight = FontWeight.SemiBold, le
 val Body = TextStyle(fontFamily = Geist)
 val BodyStrong = TextStyle(fontFamily = Geist, fontWeight = FontWeight.Medium)
 
-// Screens start 48 dp in from the rail and 40 from the top, inside the TV's safe area.
-val ScreenPadding = PaddingValues(start = 48.dp, end = 56.dp, top = 40.dp, bottom = 40.dp)
+// Screens sit inside the TV's safe area (TVs can crop about 5% off each edge): 56 dp in
+// from the rail, 64 from the right, 48 from the top.
+val ScreenPadding = PaddingValues(start = 56.dp, end = 64.dp, top = 48.dp, bottom = 40.dp)
 
 @Composable
 fun PillButton(

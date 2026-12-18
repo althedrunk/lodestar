@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 // The signed-in app: a rail down the left (Home, Search, Discover, Your stars, Stats, and
 // Settings at the foot) and the page beside it. Album and artist pages open on top of the
 // page you came from; Back closes them, then returns to Home. The player and Full screen
@@ -6,6 +8,26 @@ package com.aldarbs.lodestar.tv.ui
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -134,11 +156,10 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
         shown[0] = pageKey
         memory.restore = memory.last
     }
-    Row(Modifier.fillMaxSize()) {
-        Rail(graph, tab, onTab = { while (stack.isNotEmpty()) pop(); tab = it }, openPlayer = go.player)
-        Box(Modifier.weight(1f).fillMaxHeight()) {
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().padding(start = RAIL)) {
             saved.SaveableStateProvider(pageKey) {
-                CompositionLocalProvider(LocalFocusMemory provides memory) {
+                CompositionLocalProvider(LocalFocusMemory provides memory, LocalBringIntoViewSpec provides KeepClear) {
                     when (val route = top?.route) {
                         is Route.Album -> AlbumScreen(graph, go, route.id)
                         is Route.Artist -> ArtistScreen(graph, go, route.id)
@@ -154,6 +175,7 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
                 }
             }
         }
+        Rail(graph, tab, onTab = { while (stack.isNotEmpty()) pop(); tab = it }, openPlayer = go.player, modifier = Modifier.align(Alignment.CenterStart))
     }
     val close = { if (stack.isNotEmpty()) pop() }
     for (layer in layers) {
@@ -173,50 +195,130 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
 // keeps whatever was focused for when the layer closes.
 @Composable
 private fun Layer(graph: TvGraph, onBack: () -> Unit, content: @Composable () -> Unit) {
+    // A dialog's window brings its own density; keep the app's 1280 x 720 canvas in it too.
+    val density = LocalDensity.current
     Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect { window?.setDimAmount(0f) }
+        CompositionLocalProvider(LocalDensity provides density) {
         Box(Modifier.fillMaxSize().background(Ls.colors.bg).mediaKeys(graph.player)) {
             content()
             Note(graph, Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp))
         }
+        }
     }
 }
 
+// Scrolling with the remote: the focused row or tile is kept a comfortable distance from the
+// edges, so the next one peeks in and nothing sits half off the screen or tight to its top.
+private val KeepClear = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val margin = containerSize * 0.16f
+        val end = offset + size
+        return when {
+            offset >= margin && end <= containerSize - margin -> 0f
+            size > containerSize - 2 * margin || offset < margin -> offset - margin
+            else -> end - (containerSize - margin)
+        }
+    }
+}
+
+// The rail down the left: icons while you browse, opening out with names when you move onto it.
+// "Now playing" sits under the pages, with the song's cover, whenever something is playing.
+private val RAIL = 88.dp
+private val RAIL_OPEN = 248.dp
+
 @Composable
-private fun Rail(graph: TvGraph, tab: Tab, onTab: (Tab) -> Unit, openPlayer: () -> Unit) {
+private fun Rail(graph: TvGraph, tab: Tab, onTab: (Tab) -> Unit, openPlayer: () -> Unit, modifier: Modifier) {
     val c = Ls.colors
     val ui by graph.player.ui.collectAsStateWithLifecycle()
-    Column(
-        Modifier.width(96.dp).fillMaxHeight().background(Color(0xFF0E1119)).padding(vertical = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(Icons.Mark, contentDescription = "Lodestar", tint = c.accent, modifier = Modifier.size(30.dp))
-        Spacer(Modifier.height(18.dp))
-        RailItem(Icons.Home, Tab.Home, tab, onTab)
-        RailItem(Icons.Search, Tab.Search, tab, onTab)
-        RailItem(Icons.Compass, Tab.Discover, tab, onTab)
-        RailItem(Icons.StarOutline, Tab.Stars, tab, onTab)
-        RailItem(Icons.Stats, Tab.Stats, tab, onTab)
-        Spacer(Modifier.weight(1f))
-        if (ui.current != null) RailButton(Icons.Note, "Now playing", lit = ui.playing, selected = false, onClick = openPlayer)
-        RailItem(Icons.Gear, Tab.Settings, tab, onTab)
+    var open by remember { mutableStateOf(false) }
+    val width by animateDpAsState(if (open) RAIL_OPEN else RAIL, tween(220), label = "rail")
+    Row(modifier.fillMaxHeight()) {
+        Column(
+            Modifier.width(width).fillMaxHeight()
+                .background(Brush.horizontalGradient(listOf(Color(0xFF0E1119), Color(0xFF0C0F17))))
+                .clipToBounds()
+                .onFocusChanged { open = it.hasFocus }
+                .focusGroup()
+                .padding(horizontal = 12.dp, vertical = 40.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(Modifier.height(48.dp).padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Mark, contentDescription = "Lodestar", tint = c.accent, modifier = Modifier.size(28.dp))
+                if (open) Text("Lodestar", style = Headline.copy(fontSize = 20.sp), color = c.ink, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 16.dp))
+            }
+            Spacer(Modifier.height(20.dp))
+            RailItem(Icons.Home, Tab.Home, tab, open, onTab)
+            RailItem(Icons.Search, Tab.Search, tab, open, onTab)
+            RailItem(Icons.Compass, Tab.Discover, tab, open, onTab)
+            RailItem(Icons.StarOutline, Tab.Stars, tab, open, onTab)
+            RailItem(Icons.Stats, Tab.Stats, tab, open, onTab)
+            val now = ui.current
+            if (now != null) {
+                Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).fillMaxWidth().height(1.dp).background(c.line))
+                RailEntry(
+                    label = "Now playing", sub = now.title, open = open, selected = false, onClick = openPlayer,
+                    leading = {
+                        Box(contentAlignment = Alignment.Center) {
+                            Cover(now.cover, 30.dp, RoundedCornerShape(7.dp))
+                            if (ui.playing) Bars(Modifier.size(30.dp).clip(RoundedCornerShape(7.dp)).background(Color.Black.copy(alpha = 0.45f)))
+                        }
+                    },
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            RailItem(Icons.Gear, Tab.Settings, tab, open, onTab)
+        }
+        // A soft shadow over the page while the rail is open.
+        if (open) Box(Modifier.width(120.dp).fillMaxHeight().background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent))))
     }
 }
 
 @Composable
-private fun RailItem(icon: ImageVector, item: Tab, tab: Tab, onTab: (Tab) -> Unit) =
-    RailButton(icon, item.label, lit = item == tab, selected = item == tab) { onTab(item) }
+private fun RailItem(icon: ImageVector, item: Tab, tab: Tab, open: Boolean, onTab: (Tab) -> Unit) {
+    val c = Ls.colors
+    val on = item == tab
+    RailEntry(item.label, null, open, on, { onTab(item) }) {
+        Icon(icon, contentDescription = item.label, tint = if (on) c.accent else c.muted, modifier = Modifier.size(24.dp))
+    }
+}
 
 @Composable
-private fun RailButton(icon: ImageVector, label: String, lit: Boolean, selected: Boolean, onClick: () -> Unit) {
+private fun RailEntry(label: String, sub: String?, open: Boolean, selected: Boolean, onClick: () -> Unit, leading: @Composable () -> Unit) {
     val c = Ls.colors
-    Box(
-        Modifier.size(52.dp).tvPick(RoundedCornerShape(14.dp), onClick = onClick).clip(RoundedCornerShape(14.dp))
-            .background(if (selected) c.raised else Color.Transparent),
-        contentAlignment = Alignment.Center,
+    val (source, focused) = rememberFocus()
+    Row(
+        Modifier.fillMaxWidth().height(52.dp)
+            .tvPick(RoundedCornerShape(14.dp), grow = 1f, source = source, onClick = onClick)
+            .clip(RoundedCornerShape(14.dp))
+            .background(when { focused -> c.raised; selected -> c.raised.copy(alpha = 0.6f); else -> Color.Transparent })
+            .padding(start = 17.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = label, tint = if (lit) c.accent else c.muted, modifier = Modifier.size(24.dp))
+        Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { leading() }
+        if (open) Column(Modifier.padding(start = 16.dp)) {
+            Text(label, style = BodyStrong.copy(fontSize = 17.sp), color = if (selected || focused) c.ink else c.soft, maxLines = 1, softWrap = false)
+            if (sub != null) Text(sub, style = Body.copy(fontSize = 13.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+// Three little bars bouncing, over the cover in the rail while music plays.
+@Composable
+private fun Bars(modifier: Modifier) {
+    val c = Ls.colors
+    val t = rememberInfiniteTransition(label = "bars")
+    val a by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "a")
+    val b by t.animateFloat(1f, 0.35f, infiniteRepeatable(tween(530), RepeatMode.Reverse), label = "b")
+    val d by t.animateFloat(0.5f, 0.9f, infiniteRepeatable(tween(370), RepeatMode.Reverse), label = "d")
+    Canvas(modifier) {
+        val w = size.width / 7f
+        val floor = size.height * 0.78f
+        val tall = size.height * 0.5f
+        listOf(a, b, d).forEachIndexed { i, v ->
+            val x = w * (1.5f + i * 1.6f)
+            drawRoundRect(c.accent, topLeft = Offset(x, floor - tall * v), size = Size(w, tall * v), cornerRadius = CornerRadius(w / 2f))
+        }
     }
 }
