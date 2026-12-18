@@ -63,6 +63,15 @@ class Store(context: Context, private val defaultServer: String = "") {
         _evenVolume.value = on
     }
 
+    // Lyrics in the full player: stays on or off until you change it.
+    private val _lyrics = MutableStateFlow(prefs.getBoolean("lyrics", false))
+    val lyrics: StateFlow<Boolean> = _lyrics.asStateFlow()
+
+    fun setLyrics(on: Boolean) {
+        prefs.edit { putBoolean("lyrics", on) }
+        _lyrics.value = on
+    }
+
     private val _look = MutableStateFlow(Look(prefs.getString("theme", "night")!!, prefs.getString("accent", "polar")!!))
     val look: StateFlow<Look> = _look.asStateFlow()
 

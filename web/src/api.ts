@@ -18,6 +18,9 @@ export interface Track {
   upgrade?: FlacUpgrade | null;  // whether Lodestar is looking for a better copy
 }
 
+// Lyrics from LRCLIB, through the server. `synced` lines carry when they're sung, in ms.
+export interface Lyrics { synced: { at: number; text: string }[] | null; plain: string | null; instrumental: boolean }
+
 // The FLAC check (Settings, FLAC check). A song only carries one when something looks wrong.
 export type FlacVerdict = "genuine" | "lossy" | "lossy-high" | "upsampled" | "unknown";
 export type FlacUpgrade = "none" | "looking" | "none-found" | "kept";
@@ -214,6 +217,10 @@ export const api = {
   importLastfm: (user: string, apiKey: string) => call<{ id: number }>("/api/history/lastfm", { method: "POST", body: JSON.stringify({ user, apiKey }) }),
   importListenBrainz: (user: string) => call<{ id: number }>("/api/history/listenbrainz", { method: "POST", body: JSON.stringify({ user }) }),
   removeHistoryImport: (id: number) => call<unknown>(`/api/history/${id}`, { method: "DELETE" }),
+  lyrics: (t: Pick<Track, "id" | "title" | "artist" | "album" | "durationS">) =>
+    call<{ lyrics: Lyrics | null }>(`/api/tracks/${seg(t.id)}/lyrics?${new URLSearchParams({
+      title: t.title, artist: t.artist, ...(t.album ? { album: t.album } : {}), ...(t.durationS ? { duration: String(t.durationS) } : {}),
+    })}`).then((r) => r.lyrics),
   stats: (period: string) => call<Stats>(`/api/stats?${new URLSearchParams({ period, tz: Intl.DateTimeFormat().resolvedOptions().timeZone })}`),
   testConnection: (kind: ConnectionKind, values: Record<string, string>) =>
     call<ConnectionTest>(`/api/connections/${kind}/test`, { method: "POST", body: JSON.stringify(values) }),

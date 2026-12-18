@@ -70,6 +70,7 @@ import com.aldarbs.lodestar.ui.Cover
 import com.aldarbs.lodestar.ui.Go
 import com.aldarbs.lodestar.ui.Glow
 import com.aldarbs.lodestar.ui.IconButton
+import com.aldarbs.lodestar.data.Lyrics
 import com.aldarbs.lodestar.data.Track
 import com.aldarbs.lodestar.ui.Icons
 import com.aldarbs.lodestar.ui.Ls
@@ -106,6 +107,7 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val style by graph.store.visualiser.collectAsStateWithLifecycle()
+    val lyricsOn by graph.store.lyrics.collectAsStateWithLifecycle()
     val spectrum = rememberSpectrum(graph.player.levels, active = style != "off")
 
     // The cover's colours wash the whole screen, as on the website's full-screen player.
@@ -181,10 +183,11 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
                     style = Type.small, color = c.soft, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f).clickable(enabled = !ui.preview && track.albumId.isNotEmpty()) { close(); go.album(track.albumId) },
                 )
-                Spacer(Modifier.width(40.dp))
+                IconButton(Icons.Lyrics, if (lyricsOn) "Hide lyrics" else "Show lyrics", { graph.store.setLyrics(!lyricsOn) }, tint = if (lyricsOn) c.accent else c.soft)
             }
             Spacer(Modifier.height(20.dp))
-            SwipeArtwork(
+            if (lyricsOn) LyricsBox(graph, track, Modifier.fillMaxWidth().height(maxWidth - 32.dp).padding(horizontal = 28.dp))
+            else SwipeArtwork(
                 cover = track.cover,
                 trackId = track.id,
                 offsetX = artworkDragX,
@@ -257,6 +260,53 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
             }
         }
     }
+    }
+}
+
+// The words, with the line being sung lit and kept in the middle. Lyrics without timings scroll
+// gently through the song instead.
+@Composable
+private fun LyricsBox(graph: Graph, track: Track, modifier: Modifier) {
+    val c = Ls.colors
+    var lyrics by remember(track.id) { mutableStateOf<Lyrics?>(null) }
+    var state by remember(track.id) { mutableStateOf("busy") }
+    LaunchedEffect(track.id) {
+        state = try { lyrics = graph.api.lyrics(track); "done" } catch (e: com.aldarbs.lodestar.data.ApiError) { "failed" }
+    }
+    var position by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(track.id) {
+        while (true) { position = graph.player.exo.currentPosition; kotlinx.coroutines.delay(100) }
+    }
+    val synced = lyrics?.synced
+    val lines = remember(lyrics) { synced?.map { it.text } ?: lyrics?.plain?.lines() ?: emptyList() }
+    val current = if (synced != null) synced.indexOfLast { it.at <= position + 300 } else -1
+    val length = (track.durationS ?: 0) * 1000L
+    val list = rememberLazyListState()
+    LaunchedEffect(current) { if (synced != null && current >= 0) list.animateScrollToItem(current, -120) }
+    LaunchedEffect(lines.size, position / 2000) {
+        if (synced == null && lines.isNotEmpty() && length > 0) list.animateScrollToItem(((position.toFloat() / length) * lines.size).toInt().coerceIn(0, lines.lastIndex), -120)
+    }
+    Box(modifier) {
+        val message = when {
+            state == "busy" -> "Finding the lyrics…"
+            state == "failed" -> "Couldn't get the lyrics just now."
+            lines.isEmpty() -> if (lyrics?.instrumental == true) "Instrumental" else "No lyrics found for this song."
+            else -> null
+        }
+        if (message != null) {
+            Text(message, style = Type.heading.copy(fontSize = 20.sp), color = c.muted, modifier = Modifier.align(Alignment.CenterStart))
+            return@Box
+        }
+        LazyColumn(state = list, userScrollEnabled = synced == null, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 120.dp)) {
+            items(lines.size) { i ->
+                Text(
+                    lines[i].ifBlank { "♪" },
+                    style = Type.heading.copy(fontSize = if (i == current) 24.sp else 21.sp, lineHeight = 29.sp, letterSpacing = (-0.4).sp),
+                    color = when { synced == null -> c.soft; i == current -> c.ink; i < current -> c.faint; else -> c.muted },
+                    modifier = Modifier.padding(vertical = 5.dp),
+                )
+            }
+        }
     }
 }
 
