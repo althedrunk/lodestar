@@ -180,7 +180,6 @@ data class DiscoverRelease(val id: String, val title: String, val type: String? 
 @Serializable
 data class DiscoverSong(val id: String, val title: String, val artist: String, val artistId: String = "", val durationS: Int? = null, val album: AlbumRef? = null, val because: String = "")
 
-@Serializable
 // A song from your listening history in Discover: why it's there ("Played 40 times"), and
 // whether it's in your stars already.
 @Serializable
