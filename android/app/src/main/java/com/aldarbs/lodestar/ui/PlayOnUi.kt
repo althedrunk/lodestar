@@ -1,5 +1,6 @@
 // Play on, on the phone: the list of TVs to play on, the bar that controls the TV while you're
-// playing there, and a nudge when a TV is ready and nothing's playing.
+// playing there (tap it for the TV's whole player, RemotePlayer.kt), and a nudge when a TV is
+// ready and nothing's playing.
 package com.aldarbs.lodestar.ui
 
 import androidx.activity.compose.BackHandler
@@ -41,10 +42,11 @@ import kotlinx.coroutines.delay
 fun WatchPlayOn(graph: Graph) {
     val target by graph.playOn.target.collectAsStateWithLifecycle()
     val picking by graph.playOn.picking.collectAsStateWithLifecycle()
-    LaunchedEffect(target != null, picking) {
+    val open by graph.playOn.remoteOpen.collectAsStateWithLifecycle()
+    LaunchedEffect(target != null, picking, open) {
         while (true) {
             graph.playOn.refresh()
-            delay(if (target != null || picking) 3_000 else 30_000)
+            delay(if (open) 1_500 else if (target != null || picking) 3_000 else 30_000)
         }
     }
 }
@@ -115,7 +117,7 @@ fun RemoteBar(graph: Graph) {
     val track = state?.track
     Row(
         Modifier.fillMaxWidth().background(c.bar).height(64.dp)
-            .clickable { graph.playOn.picking.value = true }.padding(start = 12.dp, end = 4.dp),
+            .clickable { if (track != null) graph.playOn.remoteOpen.value = true else graph.playOn.picking.value = true }.padding(start = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (track != null) Cover(track.cover, Modifier.size(44.dp), size = 120)
@@ -132,15 +134,15 @@ fun RemoteBar(graph: Graph) {
             }
         }
         if (track != null) {
-            IconButton(Icons.Prev, "Previous", { graph.playOn.action("previous") }, tint = c.ink)
+            IconButton(Icons.Prev, "Previous", { graph.playOn.previous() }, tint = c.ink)
             Box(
-                Modifier.size(42.dp).clip(CircleShape).background(c.accent).clickable { graph.playOn.action("toggle") },
+                Modifier.size(42.dp).clip(CircleShape).background(c.accent).clickable { graph.playOn.toggle() },
                 contentAlignment = Alignment.Center,
             ) {
                 val on = state?.playing == true
                 Icon(if (on) Icons.Pause else Icons.Play, if (on) "Pause" else "Play", tint = c.onAccent, modifier = Modifier.size(18.dp))
             }
-            IconButton(Icons.Next, "Next", { graph.playOn.action("next") }, tint = c.ink)
+            IconButton(Icons.Next, "Next", { graph.playOn.next() }, tint = c.ink)
         }
         IconButton(Icons.Close, "Play on this phone instead", { graph.playOn.stop() }, tint = c.muted)
     }

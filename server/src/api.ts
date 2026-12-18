@@ -560,7 +560,7 @@ app.delete("/api/flac-check/scan", (c) => { stopScan(); return c.json(flacSummar
 // Play on: TVs listen here for commands from your phone (see remote.ts).
 app.get("/api/remote/listen", (c) => remote.listen(c));
 app.post("/api/remote/state", async (c) => {
-  const body = await c.req.json<Partial<remote.PlayerState>>().catch(() => ({}));
+  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}));
   return remote.saveState(c, body) ? c.json({ ok: true }) : c.json({ error: "Not listening" }, 409);
 });
 app.get("/api/remote/players", (c) => {

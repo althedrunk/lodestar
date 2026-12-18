@@ -304,13 +304,18 @@ data class LyricsReply(val lyrics: Lyrics? = null)
 
 // Play on: a TV that's listening for your phone, and what it's playing.
 @Serializable
-data class RemoteTrack(val id: String, val title: String, val artist: String, val cover: String? = null, val durationS: Int? = null, val albumId: String? = null)
+data class RemoteTrack(val id: String, val title: String, val artist: String, val cover: String? = null, val durationS: Int? = null, val albumId: String? = null, val album: String? = null) {
+    fun asTrack() = Track(id = id, title = title, artist = artist, durationS = durationS, albumId = albumId.orEmpty(), album = album, cover = cover)
+}
 
 @Serializable
-data class RemoteState(val playing: Boolean = false, val track: RemoteTrack? = null, val positionMs: Long = 0, val at: Long = 0)
+data class RemoteState(
+    val playing: Boolean = false, val track: RemoteTrack? = null, val positionMs: Long = 0, val at: Long = 0,
+    val shuffle: Boolean = false, val repeat: String = "off", val preview: Boolean = false, val upNext: List<RemoteTrack> = emptyList(),
+)
 
 @Serializable
-data class RemotePlayer(val id: String, val name: String, val state: RemoteState? = null)
+data class RemotePlayer(val id: String, val name: String, val state: RemoteState? = null, val ageMs: Long? = null)
 
 @Serializable
 data class RemotePlayers(val players: List<RemotePlayer> = emptyList())

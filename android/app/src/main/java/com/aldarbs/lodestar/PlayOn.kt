@@ -8,6 +8,7 @@ import com.aldarbs.lodestar.data.Api
 import com.aldarbs.lodestar.data.ApiError
 import com.aldarbs.lodestar.data.LooseSong
 import com.aldarbs.lodestar.data.RemotePlayer
+import com.aldarbs.lodestar.data.RemoteState
 import com.aldarbs.lodestar.data.Track
 import com.aldarbs.lodestar.data.json
 import com.aldarbs.lodestar.playback.PlayerHub
@@ -34,6 +35,14 @@ class PlayOn(private val api: Api, private val player: PlayerHub, private val sc
 
     // The "Play on" list is open.
     val picking = MutableStateFlow(false)
+    // The TV's player is open on the phone: look more often, so it keeps up.
+    val remoteOpen = MutableStateFlow(false)
+
+    // When the TV's state was true, on this phone's clock, so the seek bar can move on from it.
+    private val _syncedAt = MutableStateFlow(0L)
+    val syncedAt: StateFlow<Long> = _syncedAt.asStateFlow()
+    // A change made here waits a moment before the TV's word replaces it, so buttons don't flicker.
+    private var heldUntil = 0L
 
     suspend fun refresh() {
         val list = try { api.players() } catch (e: ApiError) { return }
@@ -42,8 +51,48 @@ class PlayOn(private val api: Api, private val player: PlayerHub, private val sc
         val now = list.firstOrNull { it.id == t.id }
         if (now == null) {
             stop(quiet = true)
+            remoteOpen.value = false
             say("${t.name} isn't connected any more, so music plays here again")
-        } else _target.value = now
+        } else if (android.os.SystemClock.elapsedRealtime() >= heldUntil) {
+            _target.value = now
+            _syncedAt.value = android.os.SystemClock.elapsedRealtime() - (now.ageMs ?: 0)
+        }
+    }
+
+    // Where the TV is in the song now, worked out from what it last said.
+    fun positionNow(): Long {
+        val s = _target.value?.state ?: return 0
+        val moved = if (s.playing) android.os.SystemClock.elapsedRealtime() - _syncedAt.value else 0
+        val length = (s.track?.durationS ?: 0) * 1000L
+        return (s.positionMs + moved).let { if (length > 0) it.coerceAtMost(length) else it }.coerceAtLeast(0)
+    }
+
+    // Shows a change at once, before the TV confirms it.
+    private fun guess(change: (RemoteState) -> RemoteState) {
+        val t = _target.value ?: return
+        val s = t.state ?: return
+        val position = positionNow()
+        _target.value = t.copy(state = change(s.copy(positionMs = position)))
+        _syncedAt.value = android.os.SystemClock.elapsedRealtime()
+        heldUntil = android.os.SystemClock.elapsedRealtime() + 1500
+    }
+
+    fun toggle() { guess { it.copy(playing = !it.playing) }; action("toggle") }
+    fun seek(ms: Long) { guess { it.copy(positionMs = ms) }; action("seek", ms) }
+    fun setShuffle(on: Boolean) { guess { it.copy(shuffle = on) }; send(buildJsonObject { put("action", "shuffle"); put("on", on) }) }
+    fun cycleRepeat() {
+        val next = when (_target.value?.state?.repeat) { "off" -> "all"; "all" -> "one"; else -> "off" }
+        guess { it.copy(repeat = next) }
+        send(buildJsonObject { put("action", "repeat"); put("mode", next) })
+    }
+    fun next() {
+        guess { s -> s.upNext.firstOrNull()?.let { t -> s.copy(track = t, positionMs = 0, upNext = s.upNext.drop(1)) } ?: s }
+        action("next")
+    }
+    fun previous() { guess { it.copy(positionMs = 0) }; action("previous") }
+    fun jump(trackId: String) {
+        guess { s -> s.upNext.firstOrNull { it.id == trackId }?.let { t -> s.copy(track = t, positionMs = 0, playing = true, upNext = s.upNext.dropWhile { it.id != trackId }.drop(1)) } ?: s }
+        send(buildJsonObject { put("action", "jump"); put("trackId", trackId) })
     }
 
     // Move to a TV: what's playing here carries on there, and this phone goes quiet.
@@ -58,6 +107,7 @@ class PlayOn(private val api: Api, private val player: PlayerHub, private val sc
                 put("song", json.encodeToJsonElement(song))
             })
         }
+        _syncedAt.value = android.os.SystemClock.elapsedRealtime() - (tv.ageMs ?: 0)
         val current = ui.current
         if (current != null && !ui.preview) {
             sendPlay(listOf(current) + ui.upNext, current.id, null, player.exo.currentPosition)
@@ -95,6 +145,7 @@ class PlayOn(private val api: Api, private val player: PlayerHub, private val sc
             try {
                 api.command(tv.id, body)
                 kotlinx.coroutines.delay(700)
+                heldUntil = 0
                 refresh()
             } catch (e: ApiError) {
                 say(e.message ?: "Couldn't reach ${tv.name}")

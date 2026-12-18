@@ -267,26 +267,27 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
 
 // The words, with the line being sung lit and kept in the middle. Lyrics without timings scroll
 // gently through the song instead.
+// position: where the song is, by default this phone's player (the TV's when it's the remote).
 @Composable
-private fun LyricsBox(graph: Graph, track: Track, modifier: Modifier) {
+internal fun LyricsBox(graph: Graph, track: Track, modifier: Modifier, position: () -> Long = { graph.player.exo.currentPosition }) {
     val c = Ls.colors
     var lyrics by remember(track.id) { mutableStateOf<Lyrics?>(null) }
     var state by remember(track.id) { mutableStateOf("busy") }
     LaunchedEffect(track.id) {
         state = try { lyrics = graph.api.lyrics(track); "done" } catch (e: com.aldarbs.lodestar.data.ApiError) { "failed" }
     }
-    var position by remember { mutableLongStateOf(0L) }
+    var at by remember { mutableLongStateOf(0L) }
     LaunchedEffect(track.id) {
-        while (true) { position = graph.player.exo.currentPosition; kotlinx.coroutines.delay(100) }
+        while (true) { at = position(); kotlinx.coroutines.delay(100) }
     }
     val synced = lyrics?.synced
     val lines = remember(lyrics) { synced?.map { it.text } ?: lyrics?.plain?.lines() ?: emptyList() }
-    val current = if (synced != null) synced.indexOfLast { it.at <= position + 300 } else -1
+    val current = if (synced != null) synced.indexOfLast { it.at <= at + 300 } else -1
     val length = (track.durationS ?: 0) * 1000L
     val list = rememberLazyListState()
     LaunchedEffect(current) { if (synced != null && current >= 0) list.animateScrollToItem(current, -120) }
-    LaunchedEffect(lines.size, position / 2000) {
-        if (synced == null && lines.isNotEmpty() && length > 0) list.animateScrollToItem(((position.toFloat() / length) * lines.size).toInt().coerceIn(0, lines.lastIndex), -120)
+    LaunchedEffect(lines.size, at / 2000) {
+        if (synced == null && lines.isNotEmpty() && length > 0) list.animateScrollToItem(((at.toFloat() / length) * lines.size).toInt().coerceIn(0, lines.lastIndex), -120)
     }
     Box(modifier) {
         val message = when {
@@ -392,7 +393,7 @@ private fun SwipeArtwork(
 
 // A thin line you can tap or drag along.
 @Composable
-private fun SeekBar(fraction: Float, onScrub: (Float) -> Unit, onDone: (Float) -> Unit) {
+internal fun SeekBar(fraction: Float, onScrub: (Float) -> Unit, onDone: (Float) -> Unit) {
     val c = Ls.colors
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 28.dp).height(28.dp)) {

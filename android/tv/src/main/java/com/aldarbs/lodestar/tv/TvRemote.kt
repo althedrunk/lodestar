@@ -21,7 +21,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import androidx.media3.common.Player
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.MediaType.Companion.toMediaType
@@ -38,6 +42,9 @@ private data class RemoteCommand(
     val shuffle: Boolean? = null,
     val positionMs: Long? = null,
     val song: LooseSong? = null,
+    val on: Boolean? = null,
+    val mode: String? = null,
+    val trackId: String? = null,
 )
 
 class TvRemote(
@@ -76,7 +83,8 @@ class TvRemote(
         reporting = scope.launch {
             // Say what's playing when the song or play/pause changes, and every so often while it plays.
             launch {
-                player.ui.map { it.current?.id to it.playing }.distinctUntilChanged().collect { report() }
+                player.ui.map { listOf(it.current?.id, it.playing, it.shuffle, it.repeat, it.preview, it.upNext.map { t -> t.id }) }
+                    .distinctUntilChanged().collect { report() }
             }
             while (isActive) {
                 delay(10_000)
@@ -140,6 +148,12 @@ class TvRemote(
                 "next" -> player.next()
                 "previous" -> player.previous()
                 "seek" -> command.positionMs?.let { player.seekTo(it) }
+                "shuffle" -> command.on?.let { if (player.ui.value.shuffle != it) player.toggleShuffle() }
+                "repeat" -> {
+                    val want = when (command.mode) { "all" -> Player.REPEAT_MODE_ALL; "one" -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF }
+                    repeat(3) { if (player.exo.repeatMode != want) player.cycleRepeat() }
+                }
+                "jump" -> command.trackId?.let { player.jumpTo(it) }
             }
             delay(300)
             report()
@@ -150,14 +164,19 @@ class TvRemote(
         val base = store.server.trimEnd('/')
         if (base.isEmpty()) return
         val ui = player.ui.value
+        fun JsonObjectBuilder.song(t: Track) {
+            put("id", t.id); put("title", t.title); put("artist", t.artist); put("album", t.album)
+            put("cover", t.cover); put("durationS", t.durationS); put("albumId", t.albumId.ifEmpty { null })
+        }
         val body = buildJsonObject {
             put("playing", ui.playing)
             put("positionMs", player.exo.currentPosition)
+            put("shuffle", ui.shuffle)
+            put("repeat", when (ui.repeat) { Player.REPEAT_MODE_ALL -> "all"; Player.REPEAT_MODE_ONE -> "one"; else -> "off" })
+            put("preview", ui.preview)
             val t = ui.current
-            if (t != null) putJsonObject("track") {
-                put("id", t.id); put("title", t.title); put("artist", t.artist)
-                put("cover", t.cover); put("durationS", t.durationS); put("albumId", t.albumId.ifEmpty { null })
-            }
+            if (t != null) putJsonObject("track") { song(t) }
+            putJsonArray("upNext") { ui.upNext.take(30).forEach { u -> addJsonObject { song(u) } } }
         }.toString()
         withContext(Dispatchers.IO) {
             runCatching {

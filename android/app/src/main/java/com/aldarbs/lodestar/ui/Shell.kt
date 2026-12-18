@@ -66,6 +66,8 @@ import com.aldarbs.lodestar.ui.screens.DiscoverScreen
 import com.aldarbs.lodestar.ui.screens.HomeScreen
 import com.aldarbs.lodestar.ui.screens.LibraryScreen
 import com.aldarbs.lodestar.ui.screens.NowPlaying
+import com.aldarbs.lodestar.ui.screens.RemotePlayer
+import com.aldarbs.lodestar.ui.screens.StatsScreen
 import com.aldarbs.lodestar.ui.screens.SearchScreen
 import com.aldarbs.lodestar.ui.screens.SettingsScreen
 import com.aldarbs.lodestar.ui.screens.SignInScreen
@@ -80,6 +82,7 @@ class Go(private val nav: NavHostController, private val openTab: (String) -> Un
     fun artist(id: String?) { if (!id.isNullOrEmpty()) nav.navigate("artist/${Uri.encode(id)}") }
     fun tab(route: String) = openTab(route)
     fun back() = nav.popBackStack()
+    fun stats() = nav.navigate("stats")
 }
 
 @Composable
@@ -196,6 +199,7 @@ private fun Shell(graph: Graph, activity: Activity) {
             }
             composable("album/{id}") { AlbumScreen(graph, go, Uri.decode(it.arguments?.getString("id") ?: "")) }
             composable("artist/{id}") { ArtistScreen(graph, go, Uri.decode(it.arguments?.getString("id") ?: "")) }
+            composable("stats") { StatsScreen(graph, go) }
         }
         // A solid strip behind the clock and battery, so pages don't scroll under them.
         Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(c.bg))
@@ -207,6 +211,15 @@ private fun Shell(graph: Graph, activity: Activity) {
             else -> PlayOnNudge(graph)
         }
         BottomMenu(if (route == "tabs") tabRoute else route, go)
+    }
+
+    val remoteOpen by graph.playOn.remoteOpen.collectAsStateWithLifecycle()
+    AnimatedVisibility(
+        visible = remoteOpen,
+        enter = slideInVertically(tween(320)) { it } + fadeIn(tween(200)),
+        exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(200)),
+    ) {
+        RemotePlayer(graph, go, close = { graph.playOn.remoteOpen.value = false })
     }
 
     AnimatedVisibility(
