@@ -11,7 +11,7 @@
 import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { sessionDevice, sessionUser } from "./auth.ts";
-import { now } from "./db.ts";
+import { get, now } from "./db.ts";
 
 type RemoteTrack = { id: string; title: string; artist: string; cover: string | null; durationS: number | null; albumId: string | null; album: string | null };
 export interface PlayerState {
@@ -44,6 +44,25 @@ function trackOf(t: unknown): RemoteTrack | null {
 interface Listener { id: string; userId: number; name: string; state: PlayerState | null; send: (command: object) => Promise<void> }
 
 const players = new Map<string, Listener>();
+
+// Your stars changing anywhere (the phone, the website, an import landing a file): TVs hear a
+// "library" event so they load your stars again without being restarted. Checked every few
+// seconds while any TV is connected, from a quick summary of the stars and files tables, so
+// every way a star or file changes is caught without each one having to say so.
+function libraryStamp(): string {
+  const s = get<{ n: number; a: number | null; r: number | null }>("SELECT COUNT(*) AS n, MAX(starred_at) AS a, MAX(removed_at) AS r FROM stars");
+  const f = get<{ n: number; a: number | null }>("SELECT COUNT(*) AS n, MAX(added_at) AS a FROM files");
+  return `${s?.n}|${s?.a}|${s?.r}|${f?.n}|${f?.a}`;
+}
+let stamp: string | null = null;
+setInterval(() => {
+  if (players.size === 0) { stamp = null; return; }
+  const next = libraryStamp();
+  if (stamp !== null && next !== stamp) {
+    for (const p of players.values()) p.send({ action: "library" }).catch(() => {});
+  }
+  stamp = next;
+}, 4_000).unref();
 
 // Phones watching for changes, by account.
 interface Watcher { userId: number; send: (list: ReturnType<typeof listPlayers>) => Promise<unknown> }

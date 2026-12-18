@@ -61,6 +61,8 @@ class TvRemote(
     // Your stars, to find the songs the phone asks for (fetched again if one isn't there yet).
     private val library: () -> List<Track>?,
     private val fetchLibrary: suspend () -> List<Track>,
+    // Your stars changed somewhere else (the phone, the website): load them again.
+    private val onLibrary: () -> Unit = {},
 ) {
     // The line stays open as long as it likes; only connecting has a time limit.
     private val stream = http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).build()
@@ -148,6 +150,7 @@ class TvRemote(
 
     private fun handle(text: String) {
         val command = runCatching { json.decodeFromString<RemoteCommand>(text) }.getOrNull() ?: return
+        if (command.action == "library") { scope.launch { onLibrary() }; return }
         scope.launch {
             when (command.action) {
                 "play" -> {

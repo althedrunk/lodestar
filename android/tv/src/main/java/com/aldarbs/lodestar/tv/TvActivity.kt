@@ -15,6 +15,12 @@ import androidx.compose.ui.unit.Density
 class TvActivity : ComponentActivity() {
     private val graph get() = (application as TvApp).graph
 
+    // Back from another app or the TV's home screen: catch up on stars added elsewhere meanwhile.
+    override fun onRestart() {
+        super.onRestart()
+        graph.backInView()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {

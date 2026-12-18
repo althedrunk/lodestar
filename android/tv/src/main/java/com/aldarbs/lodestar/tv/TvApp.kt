@@ -58,7 +58,7 @@ class TvGraph(private val app: Application) {
     val updater = TvUpdater(app, scope, ::say)
 
     // Play on: your phone plays things here and controls the TV through your server.
-    val remote = TvRemote(app, scope, store, http, player, { _library.value }, { api.library().also { setLibrary(it) } })
+    val remote = TvRemote(app, scope, store, http, player, { _library.value }, { api.library().also { setLibrary(it) } }) { changed() }
 
     // Which of your signed-in devices is this TV, so Settings can say so. The server knows a
     // device by the start of its sign-in's SHA-256, so the TV keeps the same.
@@ -107,6 +107,11 @@ class TvGraph(private val app: Application) {
     private fun setLibrary(tracks: List<Track>) {
         _library.value = tracks
         _starred.value = tracks.filter { it.starred }.map { it.id }.toSet()
+    }
+
+    // Coming back to the app: look again, in case your stars changed while it was away.
+    fun backInView() {
+        if (_auth.value is TvAuth.In) changed()
     }
 
     private fun changed() {
