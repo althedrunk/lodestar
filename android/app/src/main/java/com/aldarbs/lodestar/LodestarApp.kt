@@ -95,6 +95,7 @@ class Graph(private val app: Application) {
         com.aldarbs.lodestar.playback.PlaybackService::class.java, plays, store.evenVolume, scope, ::say,
     )
     val updater = Updater(app, api, http, store, scope, ::say)
+    val playOn = PlayOn(api, player, scope, ::say)
 
     // On launch: with a saved session, check it's still good. Without a signal, carry on as
     // signed in so the app still opens; the screens say when they can't reach the server.
@@ -167,6 +168,7 @@ class Graph(private val app: Application) {
 
     private fun signedOut() {
         if (_auth.value == Auth.Out) return
+        playOn.stop(quiet = true)
         player.clear()
         library.clear()
         downloads.removeAll()

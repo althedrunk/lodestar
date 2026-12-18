@@ -121,6 +121,10 @@ class Api(private val http: OkHttpClient, private val store: Store, private val 
         return get<LyricsReply>("/api/tracks/${seg(track.id)}/lyrics?$q").lyrics
     }
 
+    // Play on: the TVs listening now, and sending one a command (see docs/api.md).
+    suspend fun players(): List<RemotePlayer> = get<RemotePlayers>("/api/remote/players").players
+    suspend fun command(playerId: String, body: JsonObject) { call("/api/remote/players/${seg(playerId)}", "POST", body) }
+
     suspend fun preferences(): Preferences = get("/api/preferences")
     suspend fun setQuality(quality: String): Preferences =
         json.decodeFromString(call("/api/preferences", "PATCH", buildJsonObject { put("quality", quality) }))

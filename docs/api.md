@@ -42,6 +42,10 @@ Sign-in: the first visit creates the only account (`POST /api/register`); sign-u
 | `POST /api/flac-check/scan` | check the songs not checked yet, in the background; `DELETE` stops it |
 | `GET /api/tracks/:id/flac-check` | check one song now: verdict, note and its spectrogram (`picture`, 0–255 values, time across, pitch up) |
 | `GET /api/tracks/:id/lyrics` | lyrics from LRCLIB, kept once found: `{ lyrics: { synced: [{ at, text }] \| null, plain, instrumental } \| null }` (`at` in ms). For a song not in the library, pass `title`, `artist`, `album`, `duration` |
+| `GET /api/remote/listen` | Play on: a TV keeps this open (server-sent events: `hello`, `command`, `ping`) to be listed and take commands. Needs a device sign-in |
+| `POST /api/remote/state` | the listening TV says what it's playing: `{ playing, track: { id, title, artist, cover, durationS, albumId } \| null, positionMs }` |
+| `GET /api/remote/players` | TVs listening now, with what they're playing: `{ players: [{ id, name, state }] }` |
+| `POST /api/remote/players/:id` | send a TV a command: `{ action: "play", trackIds, startId?, shuffle?, positionMs? }`, `{ action: "preview", song }`, or `toggle`, `pause`, `resume`, `next`, `previous`, `seek` (`positionMs`) |
 | `POST /api/tracks/:id/flac-check/better` | look for a better copy of a flagged song; `.../keep` keeps the one it has |
 | `GET /api/activity` | albums being made ready, ones waiting to retry, how many imports need you, and a running log |
 | `GET /api/preferences` | server-wide choices; `PATCH` with `{ quality: "lossless" \| "hires" \| "compact", fallback: "next-best" \| "wait", discover: [{ id, on }] }` (Discover sections in order: new, picks, similar, charts) |

@@ -190,6 +190,7 @@ fun AppRelease.changesBetween(from: String, to: String): List<AppChange> =
     changes.filter { versionNewer(it.version, from) && !versionNewer(it.version, to) && it.items.isNotEmpty() }
 
 // A song that may not be in your stars: search results, an artist's popular songs, Discover.
+@Serializable
 data class LooseSong(
     val id: String,
     val title: String,
@@ -247,3 +248,16 @@ data class Lyrics(val synced: List<LyricLine>? = null, val plain: String? = null
 
 @Serializable
 data class LyricsReply(val lyrics: Lyrics? = null)
+
+// Play on: a TV that's listening for your phone, and what it's playing.
+@Serializable
+data class RemoteTrack(val id: String, val title: String, val artist: String, val cover: String? = null, val durationS: Int? = null, val albumId: String? = null)
+
+@Serializable
+data class RemoteState(val playing: Boolean = false, val track: RemoteTrack? = null, val positionMs: Long = 0, val at: Long = 0)
+
+@Serializable
+data class RemotePlayer(val id: String, val name: String, val state: RemoteState? = null)
+
+@Serializable
+data class RemotePlayers(val players: List<RemotePlayer> = emptyList())

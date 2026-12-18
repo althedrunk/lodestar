@@ -1,0 +1,165 @@
+// Play on: while signed in, the TV keeps a line open to your server so your phone can play things
+// here and control it, and tells the server what it's playing so the phone can show it. The line
+// reconnects on its own, backing off when the server can't be reached.
+package com.aldarbs.lodestar.tv
+
+import com.aldarbs.lodestar.data.LooseSong
+import com.aldarbs.lodestar.data.Store
+import com.aldarbs.lodestar.data.Track
+import com.aldarbs.lodestar.data.json
+import com.aldarbs.lodestar.playback.PlayerHub
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+@Serializable
+private data class RemoteCommand(
+    val action: String,
+    val trackIds: List<String> = emptyList(),
+    val startId: String? = null,
+    val shuffle: Boolean? = null,
+    val positionMs: Long? = null,
+    val song: LooseSong? = null,
+)
+
+class TvRemote(
+    private val scope: CoroutineScope,
+    private val store: Store,
+    http: OkHttpClient,
+    private val player: PlayerHub,
+    // Your stars, to find the songs the phone asks for (fetched again if one isn't there yet).
+    private val library: () -> List<Track>?,
+    private val fetchLibrary: suspend () -> List<Track>,
+) {
+    // The line stays open as long as it likes; only connecting has a time limit.
+    private val stream = http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).build()
+    private val http = http
+    private var listening: Job? = null
+    private var reporting: Job? = null
+
+    // Fires when the phone starts something, so the TV can show the player.
+    private val _played = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val played: SharedFlow<Unit> = _played.asSharedFlow()
+
+    fun start() {
+        if (listening?.isActive == true) return
+        listening = scope.launch(Dispatchers.IO) {
+            var wait = 2_000L
+            while (isActive) {
+                val opened = System.currentTimeMillis()
+                runCatching { listen() }
+                // A line that stayed up a while was fine: try again soon. Otherwise back off.
+                wait = if (System.currentTimeMillis() - opened > 60_000) 2_000L else (wait * 2).coerceAtMost(60_000L)
+                delay(wait)
+            }
+        }
+        reporting = scope.launch {
+            // Say what's playing when the song or play/pause changes, and every so often while it plays.
+            launch {
+                player.ui.map { it.current?.id to it.playing }.distinctUntilChanged().collect { report() }
+            }
+            while (isActive) {
+                delay(10_000)
+                if (player.ui.value.playing) report()
+            }
+        }
+    }
+
+    fun stop() {
+        listening?.cancel()
+        reporting?.cancel()
+        listening = null
+        reporting = null
+    }
+
+    private fun listen() {
+        val base = store.server.trimEnd('/')
+        if (base.isEmpty()) return
+        val request = Request.Builder().url("$base/api/remote/listen").header("Accept", "text/event-stream").build()
+        stream.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return
+            val source = response.body?.source() ?: return
+            var event = ""
+            val data = StringBuilder()
+            while (true) {
+                val line = source.readUtf8Line() ?: break
+                when {
+                    line.startsWith("event:") -> event = line.removePrefix("event:").trim()
+                    line.startsWith("data:") -> data.append(line.removePrefix("data:").trim())
+                    line.isEmpty() -> {
+                        if (event == "command") handle(data.toString())
+                        if (event == "hello") scope.launch { report() }
+                        event = ""
+                        data.clear()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun handle(text: String) {
+        val command = runCatching { json.decodeFromString<RemoteCommand>(text) }.getOrNull() ?: return
+        scope.launch {
+            when (command.action) {
+                "play" -> {
+                    var mine = library().orEmpty().associateBy { it.id }
+                    if (command.trackIds.any { it !in mine }) mine = runCatching { fetchLibrary() }.getOrDefault(emptyList()).associateBy { it.id }
+                    val tracks = command.trackIds.mapNotNull { mine[it] }.filter { it.ready }
+                    if (tracks.isEmpty()) return@launch
+                    player.playTracks(tracks, startId = command.startId, shuffle = command.shuffle)
+                    command.positionMs?.takeIf { it > 1000 }?.let { at -> delay(400); player.seekTo(at) }
+                    _played.tryEmit(Unit)
+                }
+                "preview" -> command.song?.let { player.playPreview(it); _played.tryEmit(Unit) }
+                "toggle" -> player.toggle()
+                "pause" -> if (player.ui.value.playing) player.toggle()
+                "resume" -> if (!player.ui.value.playing) player.toggle()
+                "next" -> player.next()
+                "previous" -> player.previous()
+                "seek" -> command.positionMs?.let { player.seekTo(it) }
+            }
+            delay(300)
+            report()
+        }
+    }
+
+    private suspend fun report() {
+        val base = store.server.trimEnd('/')
+        if (base.isEmpty()) return
+        val ui = player.ui.value
+        val body = buildJsonObject {
+            put("playing", ui.playing)
+            put("positionMs", player.exo.currentPosition)
+            val t = ui.current
+            if (t != null) putJsonObject("track") {
+                put("id", t.id); put("title", t.title); put("artist", t.artist)
+                put("cover", t.cover); put("durationS", t.durationS); put("albumId", t.albumId.ifEmpty { null })
+            }
+        }.toString()
+        withContext(Dispatchers.IO) {
+            runCatching {
+                http.newCall(
+                    Request.Builder().url("$base/api/remote/state").post(body.toRequestBody("application/json".toMediaType())).build(),
+                ).execute().close()
+            }
+        }
+    }
+}

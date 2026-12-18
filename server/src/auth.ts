@@ -149,6 +149,16 @@ export function endSession(c: Context) {
   deleteCookie(c, COOKIE, { path: "/" });
 }
 
+// Which sign-in a request comes from, as the devices list names it (the start of its hash), and
+// the device name it was made for, if any.
+export function sessionDevice(c: Context): { id: string; name: string | null } | null {
+  const value = getCookie(c, COOKIE);
+  if (!value) return null;
+  const hash = sha256(value).toString("hex");
+  const row = get<{ device: string | null }>("SELECT device FROM sessions WHERE id_hash = ?", hash);
+  return row ? { id: hash.slice(0, 16), name: row.device } : null;
+}
+
 export function sessionUser(c: Context): UserRow | null {
   const value = getCookie(c, COOKIE);
   if (!value) return null;

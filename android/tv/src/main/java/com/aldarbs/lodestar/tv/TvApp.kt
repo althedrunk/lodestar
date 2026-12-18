@@ -57,6 +57,9 @@ class TvGraph(private val app: Application) {
 
     val updater = TvUpdater(app, scope, ::say)
 
+    // Play on: your phone plays things here and controls the TV through your server.
+    val remote = TvRemote(scope, store, http, player, { _library.value }, { api.library().also { setLibrary(it) } })
+
     // Which of your signed-in devices is this TV, so Settings can say so. The server knows a
     // device by the start of its sign-in's SHA-256, so the TV keeps the same.
     private val prefs = app.getSharedPreferences("tv", android.content.Context.MODE_PRIVATE)
@@ -97,11 +100,13 @@ class TvGraph(private val app: Application) {
 
     fun refreshLibrary() {
         scope.launch {
-            runCatching { api.library() }.onSuccess { tracks ->
-                _library.value = tracks
-                _starred.value = tracks.filter { it.starred }.map { it.id }.toSet()
-            }
+            runCatching { api.library() }.onSuccess(::setLibrary)
         }
+    }
+
+    private fun setLibrary(tracks: List<Track>) {
+        _library.value = tracks
+        _starred.value = tracks.filter { it.starred }.map { it.id }.toSet()
     }
 
     private fun changed() {
@@ -197,6 +202,7 @@ class TvGraph(private val app: Application) {
             if (_auth.value is TvAuth.In) {
                 scope.launch { plays.flush(api) }
                 refreshLibrary()
+                remote.start()
             }
         }
     }
@@ -232,10 +238,12 @@ class TvGraph(private val app: Application) {
         _auth.value = TvAuth.In(user)
         scope.launch { plays.flush(api) }
         refreshLibrary()
+        remote.start()
     }
 
     private fun signedOut() {
         if (_auth.value == TvAuth.Out) return
+        remote.stop()
         player.clear()
         cookies.clear()
         prefs.edit().remove("deviceId").apply()

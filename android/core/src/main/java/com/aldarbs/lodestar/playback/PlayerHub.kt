@@ -209,7 +209,15 @@ class PlayerHub(
         return songItems(tracks)
     }
 
+    // Play on: while set, playing something sends it elsewhere (a TV) instead of playing here.
+    interface Redirect {
+        fun play(tracks: List<Track>, startId: String?, shuffle: Boolean?)
+        fun preview(song: LooseSong)
+    }
+    var redirect: Redirect? = null
+
     fun playTracks(tracks: List<Track>, startId: String? = null, shuffle: Boolean? = null) {
+        redirect?.let { it.play(tracks.filter { t -> t.ready }, startId, shuffle); return }
         val playable = tracks.filter { it.ready }
         if (playable.isEmpty()) {
             say("None of these songs are ready to play yet")
@@ -234,6 +242,7 @@ class PlayerHub(
     }
 
     fun playPreview(song: LooseSong) {
+        redirect?.let { it.preview(song); return }
         if (previewTrack?.id == song.id) {
             toggle()
             return

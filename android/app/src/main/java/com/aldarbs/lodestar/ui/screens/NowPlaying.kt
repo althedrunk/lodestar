@@ -183,6 +183,8 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
                     style = Type.small, color = c.soft, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f).clickable(enabled = !ui.preview && track.albumId.isNotEmpty()) { close(); go.album(track.albumId) },
                 )
+                val tvs by graph.playOn.players.collectAsStateWithLifecycle()
+                if (tvs.isNotEmpty()) IconButton(Icons.Tv, "Play on a TV", { close(); graph.playOn.picking.value = true }, tint = c.soft)
                 IconButton(Icons.Lyrics, if (lyricsOn) "Hide lyrics" else "Show lyrics", { graph.store.setLyrics(!lyricsOn) }, tint = if (lyricsOn) c.accent else c.soft)
             }
             Spacer(Modifier.height(20.dp))

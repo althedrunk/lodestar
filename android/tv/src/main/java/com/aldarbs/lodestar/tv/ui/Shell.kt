@@ -108,6 +108,8 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
             fullScreen = { push(Route.FullScreen) },
         )
     }
+    // Something started from your phone (Play on): show the player.
+    LaunchedEffect(Unit) { graph.remote.played.collect { go.player() } }
     // Each page keeps its scroll and what was focused while another opens over it, so Back lands
     // you where you were.
     val saved = rememberSaveableStateHolder()

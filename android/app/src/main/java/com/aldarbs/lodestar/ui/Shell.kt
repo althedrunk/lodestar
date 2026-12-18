@@ -163,6 +163,7 @@ private fun Shell(graph: Graph, activity: Activity) {
         }
     }
     LaunchedEffect(player.visible) { if (!player.visible) nowPlaying = false }
+    WatchPlayOn(graph)
 
     CompositionLocalProvider(LocalSaves provides saves) {
     Column(Modifier.fillMaxSize().background(c.bg)) {
@@ -199,7 +200,12 @@ private fun Shell(graph: Graph, activity: Activity) {
         // A solid strip behind the clock and battery, so pages don't scroll under them.
         Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(c.bg))
         }
-        if (player.visible) MiniPlayer(graph, onOpen = { nowPlaying = true })
+        val playOnTarget by graph.playOn.target.collectAsStateWithLifecycle()
+        when {
+            playOnTarget != null -> RemoteBar(graph)
+            player.visible -> MiniPlayer(graph, onOpen = { nowPlaying = true })
+            else -> PlayOnNudge(graph)
+        }
         BottomMenu(if (route == "tabs") tabRoute else route, go)
     }
 
@@ -226,6 +232,7 @@ private fun Shell(graph: Graph, activity: Activity) {
             onClose = { sheet = null },
         )
     }
+    PlayOnSheet(graph)
     }
 }
 
@@ -295,6 +302,8 @@ private fun MiniPlayer(graph: Graph, onOpen: () -> Unit) {
                 Icon(if (ui.playing || ui.loading) Icons.Pause else Icons.Play, if (ui.playing) "Pause" else "Play", tint = c.onAccent, modifier = Modifier.size(18.dp))
             }
             IconButton(Icons.Next, "Next", { graph.player.next() }, tint = c.ink)
+            val tvs by graph.playOn.players.collectAsStateWithLifecycle()
+            if (tvs.isNotEmpty()) IconButton(Icons.Tv, "Play on a TV", { graph.playOn.picking.value = true }, tint = c.muted)
         }
     }
 }

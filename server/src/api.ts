@@ -20,6 +20,7 @@ import * as connections from "./connections.ts";
 import { HistoryError, historyTotals, importLastfm, importListenBrainz, importSpotify, listHistoryImports, recordOwnPlay, removeHistoryImport } from "./history.ts";
 import { stats } from "./stats.ts";
 import { lyricsFor } from "./lyrics.ts";
+import * as remote from "./remote.ts";
 import { spotlights } from "./spotlight.ts";
 import { notePlaying, playGain, typicalGain } from "./level.ts";
 import { discover, layout as discoverLayout, saveLayout as saveDiscoverLayout } from "./discover.ts";
@@ -537,6 +538,24 @@ app.patch("/api/flac-check", async (c) => {
 });
 app.post("/api/flac-check/scan", (c) => { startScan(); return c.json(flacSummary()); });
 app.delete("/api/flac-check/scan", (c) => { stopScan(); return c.json(flacSummary()); });
+// Play on: TVs listen here for commands from your phone (see remote.ts).
+app.get("/api/remote/listen", (c) => remote.listen(c));
+app.post("/api/remote/state", async (c) => {
+  const body = await c.req.json<Partial<remote.PlayerState>>().catch(() => ({}));
+  return remote.saveState(c, body) ? c.json({ ok: true }) : c.json({ error: "Not listening" }, 409);
+});
+app.get("/api/remote/players", (c) => {
+  const user = sessionUser(c);
+  return c.json({ players: user ? remote.listPlayers(user.id) : [] });
+});
+app.post("/api/remote/players/:id", async (c) => {
+  const user = sessionUser(c);
+  if (!user) return c.json({ error: "Only a signed-in device can do that" }, 403);
+  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}));
+  const problem = await remote.command(user.id, c.req.param("id"), body);
+  return problem ? c.json({ error: problem }, 404) : c.json({ ok: true });
+});
+
 // Lyrics for a song, time-synced where LRCLIB has them. A song that isn't in the library yet (a
 // preview) is looked up by the title, artist, album and duration the app sends.
 app.get("/api/tracks/:id/lyrics", async (c) => {
