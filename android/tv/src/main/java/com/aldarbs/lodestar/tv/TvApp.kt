@@ -70,6 +70,14 @@ class TvGraph(private val app: Application) {
         _lyricsOn.value = on
     }
 
+    // Whether the player takes its colour from the album cover (on) or always uses your accent.
+    private val _coverColours = MutableStateFlow(prefs.getBoolean("coverColours", true))
+    val coverColours: StateFlow<Boolean> = _coverColours.asStateFlow()
+    fun setCoverColours(on: Boolean) {
+        prefs.edit().putBoolean("coverColours", on).apply()
+        _coverColours.value = on
+    }
+
     // Whether Your stars lists songs (the default) or albums.
     private val _starsView = MutableStateFlow(prefs.getString("starsView", "songs")!!)
     val starsView: StateFlow<String> = _starsView.asStateFlow()
@@ -106,10 +114,11 @@ class TvGraph(private val app: Application) {
         scope.launch {
             try {
                 if (id in _starred.value) {
-                    api.unstarTrack(id)
+                    api.unstarTrack(id)?.let { at -> _removed.value = _removed.value + (id to Removed(listOf(id), at)) }
                     _starred.value = _starred.value - id
-                    say("Took $title out of your stars")
+                    say("Took $title out of your stars. Hold OK on it again to put it back")
                 } else {
+                    _removed.value = _removed.value - id
                     api.starTrack(id)
                     _starred.value = _starred.value + id
                     say("Starred $title. It'll be ready to play in a moment")
@@ -131,9 +140,10 @@ class TvGraph(private val app: Application) {
         scope.launch {
             try {
                 if (starredNow) {
-                    api.unstarAlbum(id)
+                    val at = api.unstarAlbum(id)
+                    if (at != null && trackIds.isNotEmpty()) _removed.value = _removed.value + ("album:$id" to Removed(trackIds, at))
                     _starred.value = _starred.value - trackIds.toSet()
-                    say("Took $title out of your stars")
+                    say(if (trackIds.isEmpty()) "Took $title out of your stars" else "Took $title out of your stars. Hold OK on it again to put it back")
                 } else {
                     api.starAlbum(id)
                     _starred.value = _starred.value + trackIds
@@ -142,6 +152,29 @@ class TvGraph(private val app: Application) {
                 changed()
             } catch (e: ApiError) {
                 say(e.message ?: "Couldn't change that star")
+            }
+        }
+    }
+
+    // Stars taken away just now, so Your stars can keep showing them and put them back exactly
+    // as they were (an album's songs you'd starred, not the whole album). Keyed by song id, or
+    // "album:<id>".
+    class Removed(val trackIds: List<String>, val at: Long)
+    private val _removed = MutableStateFlow<Map<String, Removed>>(emptyMap())
+    val removed: StateFlow<Map<String, Removed>> = _removed.asStateFlow()
+    fun forgetRemoved() { _removed.value = emptyMap() }
+
+    fun putBack(key: String, title: String) {
+        val r = _removed.value[key] ?: return
+        scope.launch {
+            try {
+                api.restoreStars(r.trackIds, r.at)
+                _removed.value = _removed.value - key
+                _starred.value = _starred.value + r.trackIds
+                say("Put $title back in your stars")
+                changed()
+            } catch (e: ApiError) {
+                say(e.message ?: "Couldn't put that back")
             }
         }
     }

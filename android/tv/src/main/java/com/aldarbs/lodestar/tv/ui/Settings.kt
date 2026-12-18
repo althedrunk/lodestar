@@ -68,7 +68,7 @@ private val QUALITIES = listOf(
 fun SettingsScreen(graph: TvGraph, activity: ComponentActivity) {
     val c = Ls.colors
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    FocusFirst(first, Unit)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(20.dp)) {
         item { Text("Settings", style = Headline.copy(fontSize = 34.sp, letterSpacing = (-1.2).sp), color = c.ink) }
         item { LookSection(graph, first) }
@@ -129,6 +129,16 @@ private fun LookSection(graph: TvGraph, first: FocusRequester) {
         }
         Text(
             (VISUALISERS.firstOrNull { it.first == style }?.third ?: "") + " In Full screen, press left and right to switch.",
+            style = Body.copy(fontSize = 15.sp), color = c.muted,
+        )
+        val fromCover by graph.coverColours.collectAsStateWithLifecycle()
+        Label("Colours from the cover")
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Choice("On", fromCover) { graph.setCoverColours(true) }
+            Choice("Off", !fromCover) { graph.setCoverColours(false) }
+        }
+        Text(
+            if (fromCover) "The player and Full screen glow in the colours of the album playing." else "The player and Full screen use your accent.",
             style = Body.copy(fontSize = 15.sp), color = c.muted,
         )
     }

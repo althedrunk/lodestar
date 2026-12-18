@@ -65,7 +65,7 @@ fun SearchScreen(graph: TvGraph, go: Go) {
     val starred by graph.starred.collectAsStateWithLifecycle()
     val library by graph.library.collectAsStateWithLifecycle()
     val firstKey = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { firstKey.requestFocus() } }
+    FocusFirst(firstKey, Unit)
 
     LaunchedEffect(query) {
         lastQuery = query

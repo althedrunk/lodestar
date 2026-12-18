@@ -59,7 +59,7 @@ private fun AlbumPage(graph: TvGraph, go: Go, a: AlbumDetail, starred: Set<Strin
     val ready = a.tracks.filter { it.ready }
     val allStarred = a.tracks.isNotEmpty() && a.tracks.all { it.id in starred || it.starred }
     val first = remember { FocusRequester() }
-    LaunchedEffect(a.id) { runCatching { first.requestFocus() } }
+    FocusFirst(first, a.id)
     Row(Modifier.fillMaxSize().padding(ScreenPadding), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
         Column(Modifier.width(320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Cover(a.cover, 320.dp, RoundedCornerShape(20.dp))
@@ -148,7 +148,7 @@ fun ArtistScreen(graph: TvGraph, go: Go, id: String) {
     }
     val a = s.value
     val first = remember { FocusRequester() }
-    LaunchedEffect(a.id) { runCatching { first.requestFocus() } }
+    FocusFirst(first, a.id)
     val mine = library.orEmpty().filter { it.ready }.associateBy { it.id }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding) {
         item {

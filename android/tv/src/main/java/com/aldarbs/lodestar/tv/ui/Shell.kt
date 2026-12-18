@@ -24,7 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.key
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -89,48 +91,77 @@ sealed interface Route {
 // How pages open other pages.
 class Go(val album: (String) -> Unit, val artist: (String) -> Unit, val player: () -> Unit, val fullScreen: () -> Unit)
 
+// One page or layer in the back stack; `n` tells apart two visits to the same album.
+private class Entry(val n: Int, val route: Route)
+
 @Composable
 private fun Signed(graph: TvGraph, activity: ComponentActivity) {
     var tab by remember { mutableStateOf(Tab.Home) }
-    val stack = remember { mutableStateListOf<Route>() }
+    val stack = remember { mutableStateListOf<Entry>() }
+    var count by remember { mutableIntStateOf(0) }
+    fun push(route: Route) { stack.add(Entry(++count, route)) }
     val go = remember {
         Go(
-            album = { stack.add(Route.Album(it)) },
-            artist = { stack.add(Route.Artist(it)) },
-            player = { if (stack.lastOrNull() != Route.Player) stack.add(Route.Player) },
-            fullScreen = { stack.add(Route.FullScreen) },
+            album = { push(Route.Album(it)) },
+            artist = { push(Route.Artist(it)) },
+            player = { if (stack.lastOrNull()?.route != Route.Player) push(Route.Player) },
+            fullScreen = { push(Route.FullScreen) },
         )
     }
+    // Each page keeps its scroll and what was focused while another opens over it, so Back lands
+    // you where you were.
+    val saved = rememberSaveableStateHolder()
+    val memories = remember { mutableMapOf<String, FocusMemory>() }
+    fun pop() {
+        val gone = stack.removeAt(stack.lastIndex)
+        saved.removeState("e${gone.n}")
+        memories.remove("e${gone.n}")
+    }
     BackHandler(enabled = stack.isNotEmpty() || tab != Tab.Home) {
-        if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) else tab = Tab.Home
+        if (stack.isNotEmpty()) pop() else tab = Tab.Home
     }
     // The player and Full screen open in layers of their own over the page you came from, so
     // that page keeps its place and its focus: Back lands you on the song or album you picked.
-    val layers = stack.takeLastWhile { it == Route.Player || it == Route.FullScreen }
+    val layers = stack.takeLastWhile { it.route == Route.Player || it.route == Route.FullScreen }
     val top = stack.getOrNull(stack.size - layers.size - 1)
+    val pageKey = top?.let { "e${it.n}" } ?: "tab:${tab.name}"
+    val memory = memories.getOrPut(pageKey) { FocusMemory() }
+    // Coming back to a page: put focus back where it was.
+    val shown = remember { arrayOf(pageKey) }
+    if (shown[0] != pageKey) {
+        shown[0] = pageKey
+        memory.restore = memory.last
+    }
     Row(Modifier.fillMaxSize()) {
-        Rail(graph, tab, onTab = { stack.clear(); tab = it }, openPlayer = go.player)
+        Rail(graph, tab, onTab = { while (stack.isNotEmpty()) pop(); tab = it }, openPlayer = go.player)
         Box(Modifier.weight(1f).fillMaxHeight()) {
-            when (top) {
-                is Route.Album -> key(top) { AlbumScreen(graph, go, top.id) }
-                is Route.Artist -> key(top) { ArtistScreen(graph, go, top.id) }
-                else -> when (tab) {
-                    Tab.Home -> HomeScreen(graph, go)
-                    Tab.Search -> SearchScreen(graph, go)
-                    Tab.Discover -> DiscoverScreen(graph, go)
-                    Tab.Stars -> StarsScreen(graph, go)
-                    Tab.Stats -> StatsScreen(graph, go)
-                    Tab.Settings -> SettingsScreen(graph, activity)
+            saved.SaveableStateProvider(pageKey) {
+                CompositionLocalProvider(LocalFocusMemory provides memory) {
+                    when (val route = top?.route) {
+                        is Route.Album -> AlbumScreen(graph, go, route.id)
+                        is Route.Artist -> ArtistScreen(graph, go, route.id)
+                        else -> when (tab) {
+                            Tab.Home -> HomeScreen(graph, go)
+                            Tab.Search -> SearchScreen(graph, go)
+                            Tab.Discover -> DiscoverScreen(graph, go)
+                            Tab.Stars -> StarsScreen(graph, go)
+                            Tab.Stats -> StatsScreen(graph, go)
+                            Tab.Settings -> SettingsScreen(graph, activity)
+                        }
+                    }
                 }
             }
         }
     }
-    val close = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+    val close = { if (stack.isNotEmpty()) pop() }
     for (layer in layers) {
         Layer(graph, onBack = close) {
-            when (layer) {
-                Route.FullScreen -> FullScreen(graph) { close() }
-                else -> PlayerScreen(graph, go)
+            val ui by graph.player.ui.collectAsStateWithLifecycle()
+            CoverTint(graph, ui.current?.cover) {
+                when (layer.route) {
+                    Route.FullScreen -> FullScreen(graph) { close() }
+                    else -> PlayerScreen(graph, go)
+                }
             }
         }
     }

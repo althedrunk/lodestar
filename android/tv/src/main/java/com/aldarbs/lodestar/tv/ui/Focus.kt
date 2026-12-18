@@ -12,6 +12,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.currentCompositeKeyHash
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +45,17 @@ fun Modifier.tvPick(
 ): Modifier = composed {
     val own = remember { MutableInteractionSource() }
     val interactions = source ?: own
+    // Where this sits in the page, the same each time the page is shown, so the page can
+    // remember what was focused and put focus back when you return to it.
+    val memory = LocalFocusMemory.current
+    val spot = currentCompositeKeyHash
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (memory != null && memory.restore == spot) {
+            memory.restore = null
+            runCatching { requester.requestFocus() }
+        }
+    }
     val focused by interactions.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (focused) grow else 1f, spring(stiffness = 600f), label = "pick")
     val accent = Ls.colors.accent
@@ -47,6 +64,8 @@ fun Modifier.tvPick(
     // Held OK: the long action fires once while it's held, and the release doesn't also pick.
     var held by remember { mutableStateOf(false) }
     this
+        .focusRequester(requester)
+        .onFocusChanged { if (it.isFocused) memory?.last = spot }
         .onPreviewKeyEvent { event ->
             val key = event.nativeKeyEvent
             if (key.keyCode !in OK_KEYS) return@onPreviewKeyEvent false
@@ -69,6 +88,24 @@ fun Modifier.tvPick(
         .graphicsLayer { scaleX = scale; scaleY = scale }
         .border(ring, if (focused) accent else Color.Transparent, shape)
         .clickable(interactionSource = interactions, indication = null) { click() }
+}
+
+// What a page last had focused, and what to focus when it's shown again.
+class FocusMemory {
+    var last: Int? = null
+    var restore: Int? = null
+}
+
+val LocalFocusMemory = staticCompositionLocalOf<FocusMemory?> { null }
+
+// Focus `requester` when a page first opens, but not when you come back to it: then focus
+// returns to what you had (see tvPick).
+@Composable
+fun FocusFirst(requester: FocusRequester, vararg keys: Any?, enabled: Boolean = true) {
+    val memory = LocalFocusMemory.current
+    LaunchedEffect(*keys, enabled) {
+        if (enabled && memory?.last == null) runCatching { requester.requestFocus() }
+    }
 }
 
 // Whether something is focused, for pieces that change more than their ring (a label).

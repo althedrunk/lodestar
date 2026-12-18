@@ -41,7 +41,7 @@ fun StatsScreen(graph: TvGraph, go: Go) {
     val zone = remember { ZoneId.systemDefault().id }
     val stats = rememberLoad(period) { graph.api.stats(period, zone) }
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    FocusFirst(first, Unit)
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding) {
         item {

@@ -311,6 +311,15 @@ class PlayerHub(
         exo.play()
     }
 
+    // Takes a song out of what's coming up (never the one playing).
+    fun remove(trackId: String) {
+        if (previewTrack != null) return
+        val index = (0 until exo.mediaItemCount).firstOrNull { exo.getMediaItemAt(it).mediaId == trackId } ?: return
+        if (index == exo.currentMediaItemIndex) return
+        exo.removeMediaItem(index)
+        publish()
+    }
+
     fun toggleShuffle() {
         if (previewTrack != null) return
         exo.shuffleModeEnabled = !exo.shuffleModeEnabled

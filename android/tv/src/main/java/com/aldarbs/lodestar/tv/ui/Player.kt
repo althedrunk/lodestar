@@ -77,6 +77,8 @@ fun PlayerScreen(graph: TvGraph, go: Go) {
     val lyricsOn by graph.lyricsOn.collectAsStateWithLifecycle()
     val spectrum = rememberSpectrum(graph.player.levels, active = style != "off" && ui.playing)
     val play = remember { FocusRequester() }
+    val queueButton = remember { FocusRequester() }
+    var queueOpen by remember { mutableStateOf(false) }
     val track = ui.current
     LaunchedEffect(track != null) { runCatching { play.requestFocus() } }
 
@@ -102,20 +104,21 @@ fun PlayerScreen(graph: TvGraph, go: Go) {
                 RoundButton(if (ui.playing) Icons.Pause else Icons.Play, if (ui.playing) "Pause" else "Play", size = 76, filled = true, modifier = Modifier.focusRequester(play)) { graph.player.toggle() }
                 RoundButton(Icons.Next, "Next", size = 60) { graph.player.next() }
                 Spacer(Modifier.width(14.dp))
-                RoundButton(if (isStarred) Icons.StarFilled else Icons.StarOutline, if (isStarred) "Unstar" else "Star", lit = isStarred) {
+                RoundButton(if (isStarred) Icons.StarFilled else Icons.StarOutline, if (isStarred) "Unstar" else "Star", size = 52, lit = isStarred) {
                     graph.toggleSong(track.id, track.title)
                 }
                 if (!ui.preview) {
-                    RoundButton(Icons.Shuffle, if (ui.shuffle) "Shuffle: on" else "Shuffle: off", lit = ui.shuffle) { graph.player.toggleShuffle() }
+                    RoundButton(Icons.Shuffle, if (ui.shuffle) "Shuffle: on" else "Shuffle: off", size = 52, lit = ui.shuffle) { graph.player.toggleShuffle() }
                     RoundButton(
                         if (ui.repeat == Player.REPEAT_MODE_ONE) Icons.RepeatOne else Icons.Repeat,
                         when (ui.repeat) { Player.REPEAT_MODE_ONE -> "Repeat: this song"; Player.REPEAT_MODE_ALL -> "Repeat: all"; else -> "Repeat: off" },
-                        lit = ui.repeat != Player.REPEAT_MODE_OFF,
+                        size = 52, lit = ui.repeat != Player.REPEAT_MODE_OFF,
                     ) { graph.player.cycleRepeat() }
                 }
-                RoundButton(Icons.Lyrics, if (lyricsOn) "Lyrics: on" else "Lyrics: off", lit = lyricsOn) { graph.setLyrics(!lyricsOn) }
-                RoundButton(Icons.Expand, "Full screen") { go.fullScreen() }
-                if (track.albumId.isNotEmpty()) RoundButton(Icons.Library, "Go to album") { go.album(track.albumId) }
+                RoundButton(Icons.Lyrics, if (lyricsOn) "Lyrics: on" else "Lyrics: off", size = 52, lit = lyricsOn) { graph.setLyrics(!lyricsOn) }
+                RoundButton(Icons.Expand, "Full screen", size = 52) { go.fullScreen() }
+                if (!ui.preview) RoundButton(Icons.Queue, "Up next", size = 52, lit = queueOpen, modifier = Modifier.focusRequester(queueButton)) { queueOpen = true }
+                if (track.albumId.isNotEmpty()) RoundButton(Icons.Library, "Go to album", size = 52) { go.album(track.albumId) }
             }
         }
         val upNext: @Composable () -> Unit = {
@@ -150,8 +153,8 @@ fun PlayerScreen(graph: TvGraph, go: Go) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(contentAlignment = Alignment.Center) {
-                if (style == "halo") Glow(spectrum, Modifier.size(380.dp), reach = 1.5f)
-                Cover(track.cover, 380.dp, RoundedCornerShape(22.dp))
+                if (style == "halo") Glow(spectrum, Modifier.size(340.dp), reach = 1.5f)
+                Cover(track.cover, 340.dp, RoundedCornerShape(22.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -165,6 +168,48 @@ fun PlayerScreen(graph: TvGraph, go: Go) {
                 Spacer(Modifier.height(14.dp))
                 controls()
                 upNext()
+            }
+        }
+        if (queueOpen) {
+            QueuePanel(graph, ui, Modifier.align(Alignment.CenterEnd)) {
+                queueOpen = false
+                runCatching { queueButton.requestFocus() }
+            }
+        }
+    }
+}
+
+// What's coming up, in a panel over the right of the player. OK plays a song now; hold OK takes it
+// out of the queue. Back closes the panel.
+@Composable
+private fun QueuePanel(graph: TvGraph, ui: PlayerUi, modifier: Modifier, close: () -> Unit) {
+    val c = Ls.colors
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    LaunchedEffect(ui.upNext.isEmpty()) { if (ui.upNext.isEmpty()) runCatching { first.requestFocus() } }
+    Column(
+        modifier.width(480.dp).fillMaxHeight()
+            .background(c.surface.copy(alpha = 0.94f))
+            .onPreviewKeyEvent { e ->
+                val key = e.nativeKeyEvent
+                if (key.keyCode == KeyEvent.KEYCODE_BACK) { if (key.action == KeyEvent.ACTION_UP) close(); true } else false
+            }
+            .padding(horizontal = 28.dp, vertical = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Up next", style = Headline.copy(fontSize = 28.sp), color = c.ink)
+        Quiet(if (ui.upNext.isEmpty()) "Nothing after this song." else "OK plays it now. Hold OK to take it out.")
+        if (ui.upNext.isEmpty()) {
+            PillButton("Close", Modifier.focusRequester(first)) { close() }
+            return@Column
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
+            itemsIndexed(ui.upNext, key = { i, t -> "$i:${t.id}" }) { i, t ->
+                SongRow(
+                    number = "", title = t.title, sub = t.artist, length = minutes(t.durationS), starred = false,
+                    cover = t.cover, showCover = true, modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
+                    onLongClick = { graph.player.remove(t.id); graph.say("Took ${t.title} out of the queue") },
+                ) { graph.player.jumpTo(t.id) }
             }
         }
     }

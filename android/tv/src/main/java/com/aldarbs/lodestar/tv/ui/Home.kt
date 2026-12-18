@@ -83,7 +83,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeRows(graph: TvGra
 private fun Hero(graph: TvGraph, go: Go, j: JumpBackIn) {
     val c = Ls.colors
     val play = remember { FocusRequester() }
-    LaunchedEffect(j.id) { runCatching { play.requestFocus() } }
+    FocusFirst(play, j.id)
     Row(
         Modifier.fillMaxWidth().padding(bottom = 32.dp).clip(RoundedCornerShape(24.dp)).background(c.surface).padding(24.dp),
         horizontalArrangement = Arrangement.spacedBy(32.dp),

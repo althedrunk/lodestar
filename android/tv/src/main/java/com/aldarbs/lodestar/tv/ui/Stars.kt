@@ -16,11 +16,13 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
@@ -40,20 +42,36 @@ fun StarsScreen(graph: TvGraph, go: Go) {
     val view by graph.starsView.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { graph.refreshLibrary() }
     val first = remember { FocusRequester() }
-    val tracks = library
+    val removed by graph.removed.collectAsStateWithLifecycle()
+    // What you take out stays on the page, dimmed, until you leave, so a held OK by mistake can be
+    // put right by holding OK on it again.
+    val seen = remember { mutableMapOf<String, Track>() }
+    DisposableEffect(Unit) { onDispose { graph.forgetRemoved() } }
+    val loaded = library
+    val tracks = remember(loaded, removed) {
+        loaded?.let { list ->
+            list.filter { it.starred }.forEach { seen[it.id] = it }
+            val gone = seen.values.filter { t -> t.id in removed || "album:${t.albumId}" in removed }
+                .filter { t -> list.none { it.id == t.id && it.starred } }
+            list.filter { it.starred } + gone.map { it.copy(starred = false) }
+        }
+    }
     val albums = remember(tracks) {
-        tracks.orEmpty().filter { it.starred }.groupBy { it.albumId }.map { (id, list) ->
+        tracks.orEmpty().groupBy { it.albumId }.map { (id, list) ->
             val head = list.first()
             StarredAlbum(id, head.album ?: head.title, head.artist, head.cover, list.sortedWith(compareBy({ it.disc }, { it.number })), list.maxOf { it.starredAt ?: 0L })
         }.sortedByDescending { it.latest }
     }
-    val ready = remember(albums, view) {
-        if (view == "songs") tracks.orEmpty().filter { it.starred && it.ready }.sortedByDescending { it.starredAt ?: 0L }
-        else albums.flatMap { a -> a.tracks.filter { it.ready } }
+    val ready = remember(tracks, view) {
+        val live = tracks.orEmpty().filter { it.starred && it.ready }
+        if (view == "songs") live.sortedByDescending { it.starredAt ?: 0L }
+        else albums.flatMap { a -> a.tracks.filter { it.starred && it.ready } }
     }
-    val waiting = remember(albums) { albums.sumOf { a -> a.tracks.count { !it.ready } } }
-    val songs = remember(tracks) { tracks.orEmpty().filter { it.starred }.sortedByDescending { it.starredAt ?: 0L } }
-    LaunchedEffect(ready.isNotEmpty()) { if (ready.isNotEmpty()) runCatching { first.requestFocus() } }
+    val waiting = remember(tracks) { tracks.orEmpty().count { it.starred && !it.ready } }
+    val songs = remember(tracks) { tracks.orEmpty().sortedByDescending { it.starredAt ?: 0L } }
+    val liveSongs = songs.count { it.starred }
+    val liveAlbums = albums.count { a -> a.tracks.any { it.starred } }
+    FocusFirst(first, ready.isNotEmpty(), enabled = ready.isNotEmpty())
 
     LazyVerticalGrid(
         GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), contentPadding = ScreenPadding,
@@ -65,9 +83,9 @@ fun StarsScreen(graph: TvGraph, go: Go) {
                 Quiet(
                     when {
                         tracks == null -> "Loading…"
-                        songs.isEmpty() -> "Nothing starred yet. Hold OK on a song or album anywhere to star it."
-                        waiting > 0 -> "${songs.size} songs from ${albums.size} albums · $waiting still getting ready"
-                        else -> "${songs.size} songs from ${albums.size} albums"
+                        liveSongs == 0 && songs.isEmpty() -> "Nothing starred yet. Hold OK on a song or album anywhere to star it."
+                        waiting > 0 -> "$liveSongs songs from $liveAlbums albums · $waiting still getting ready"
+                        else -> "$liveSongs songs from $liveAlbums albums"
                     },
                 )
                 if (ready.isNotEmpty()) {
@@ -83,27 +101,42 @@ fun StarsScreen(graph: TvGraph, go: Go) {
         }
         if (view == "songs") {
             items(songs, key = { "song" + it.id }, span = { GridItemSpan(maxLineSpan) }) { t ->
+                val gone = !t.starred
                 SongRow(
                     number = "", title = t.title, sub = listOfNotNull(t.artist, t.album).joinToString(" · "),
-                    length = minutes(t.durationS), starred = true, note = if (t.ready) null else "Getting ready",
+                    length = minutes(t.durationS), starred = !gone,
+                    note = when { gone -> "Removed · hold OK to put back"; t.ready -> null; else -> "Getting ready" },
                     cover = t.cover, showCover = true,
-                    onLongClick = { graph.toggleSong(t.id, t.title) },
+                    modifier = if (gone) Modifier.alpha(0.55f) else Modifier,
+                    onLongClick = {
+                        val key = if (t.id in removed) t.id else "album:${t.albumId}"
+                        if (gone) graph.putBack(key, t.title) else graph.toggleSong(t.id, t.title)
+                    },
                 ) {
-                    if (t.ready) { graph.player.playTracks(ready, startId = t.id); go.player() }
-                    else graph.say("Lodestar is still getting ${t.title} ready")
+                    when {
+                        gone -> graph.say("Hold OK to put ${t.title} back in your stars")
+                        t.ready -> { graph.player.playTracks(ready, startId = t.id); go.player() }
+                        else -> graph.say("Lodestar is still getting ${t.title} ready")
+                    }
                 }
             }
         } else items(albums, key = { it.id }) { a ->
-            val gettingReady = a.tracks.count { !it.ready }
+            val gettingReady = a.tracks.count { it.starred && !it.ready }
             val sub = buildString {
                 append(a.artist)
                 append(" · ")
                 append(if (a.tracks.size == 1) "1 song" else "${a.tracks.size} songs")
                 if (gettingReady > 0) append(", getting ready")
             }
+            val gone = a.tracks.none { it.starred }
             Tile(
-                a.cover, a.title, sub,
-                onLongClick = { graph.toggleAlbum(a.id, a.title, starredNow = true, trackIds = a.tracks.map { it.id }) },
+                a.cover, a.title, if (gone) "Removed · hold OK to put back" else sub,
+                modifier = if (gone) Modifier.alpha(0.55f) else Modifier,
+                onLongClick = {
+                    if (!gone) graph.toggleAlbum(a.id, a.title, starredNow = true, trackIds = a.tracks.filter { it.starred }.map { it.id })
+                    else if ("album:${a.id}" in removed) graph.putBack("album:${a.id}", a.title)
+                    else a.tracks.filter { it.id in removed }.forEach { graph.putBack(it.id, it.title) }
+                },
             ) { go.album(a.id) }
         }
     }
