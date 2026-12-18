@@ -51,7 +51,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun TvRoot(graph: TvGraph, activity: ComponentActivity) {
     val auth by graph.auth.collectAsStateWithLifecycle()
-    Box(Modifier.fillMaxSize().background(Ls.colors.bg)) {
+    Box(Modifier.fillMaxSize().background(Ls.colors.bg).mediaKeys(graph.player)) {
         when (auth) {
             TvAuth.Checking -> Unit
             TvAuth.Out -> SignIn(graph)
@@ -143,7 +143,7 @@ private fun Layer(graph: TvGraph, onBack: () -> Unit, content: @Composable () ->
     Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect { window?.setDimAmount(0f) }
-        Box(Modifier.fillMaxSize().background(Ls.colors.bg)) {
+        Box(Modifier.fillMaxSize().background(Ls.colors.bg).mediaKeys(graph.player)) {
             content()
             Note(graph, Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp))
         }

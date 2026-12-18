@@ -62,6 +62,14 @@ class TvGraph(private val app: Application) {
     private val prefs = app.getSharedPreferences("tv", android.content.Context.MODE_PRIVATE)
     val deviceId: String? get() = prefs.getString("deviceId", null)
 
+    // Lyrics in the player: on or off, and it stays that way until you change it.
+    private val _lyricsOn = MutableStateFlow(prefs.getBoolean("lyrics", false))
+    val lyricsOn: StateFlow<Boolean> = _lyricsOn.asStateFlow()
+    fun setLyrics(on: Boolean) {
+        prefs.edit().putBoolean("lyrics", on).apply()
+        _lyricsOn.value = on
+    }
+
     // Whether Your stars lists songs (the default) or albums.
     private val _starsView = MutableStateFlow(prefs.getString("starsView", "songs")!!)
     val starsView: StateFlow<String> = _starsView.asStateFlow()

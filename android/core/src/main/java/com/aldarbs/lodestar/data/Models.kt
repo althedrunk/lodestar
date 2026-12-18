@@ -238,3 +238,12 @@ data class Stats(
     val albums: List<StatsAlbum> = emptyList(),
     val facts: StatsFacts = StatsFacts(),
 )
+
+@Serializable
+data class LyricLine(val at: Long, val text: String)
+
+@Serializable
+data class Lyrics(val synced: List<LyricLine>? = null, val plain: String? = null, val instrumental: Boolean = false)
+
+@Serializable
+data class LyricsReply(val lyrics: Lyrics? = null)

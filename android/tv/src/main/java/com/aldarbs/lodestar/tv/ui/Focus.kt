@@ -78,3 +78,36 @@ fun rememberFocus(): Pair<MutableInteractionSource, Boolean> {
     val focused by source.collectIsFocusedAsState()
     return source to focused
 }
+
+// The remote's fast forward and rewind: a tap skips to the next or previous song; holding scrubs
+// through this one, faster the longer you hold. Used at the root of every window, so it works
+// wherever you are in the app. (In the background, the TV's own handling applies.)
+fun Modifier.mediaKeys(player: com.aldarbs.lodestar.playback.PlayerHub): Modifier = composed {
+    var scrubbed by remember { mutableStateOf(false) }
+    onPreviewKeyEvent { event ->
+        val key = event.nativeKeyEvent
+        val forward = when (key.keyCode) {
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> true
+            KeyEvent.KEYCODE_MEDIA_REWIND -> false
+            else -> return@onPreviewKeyEvent false
+        }
+        when (key.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (key.repeatCount == 0) scrubbed = false
+                else {
+                    scrubbed = true
+                    val ui = player.ui.value
+                    val length = ui.durationMs.takeIf { it > 0 } ?: ((ui.current?.durationS ?: 0) * 1000L)
+                    val step = if (key.repeatCount > 30) 4000L else 1500L
+                    val to = ui.positionMs + if (forward) step else -step
+                    if (length > 0) player.seekTo(to.coerceIn(0, length - 1000))
+                }
+            }
+            KeyEvent.ACTION_UP -> {
+                if (!scrubbed && !key.isCanceled) { if (forward) player.next() else player.previous() }
+                scrubbed = false
+            }
+        }
+        true
+    }
+}

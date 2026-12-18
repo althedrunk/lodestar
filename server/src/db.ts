@@ -216,6 +216,16 @@ db.exec(`
     PRIMARY KEY (kind, key)
   );
 
+  -- Lyrics from LRCLIB, kept once found. A miss is kept too (found = 0) and tried again a week later.
+  CREATE TABLE IF NOT EXISTS lyrics (
+    key TEXT PRIMARY KEY,             -- track id, or "artist|title" for a song not in the library
+    found INTEGER NOT NULL,
+    synced TEXT,                      -- LRC, one "[mm:ss.xx] line" per line
+    plain TEXT,
+    instrumental INTEGER NOT NULL DEFAULT 0,
+    looked_at INTEGER NOT NULL
+  );
+
   -- Connected scrobbling services (Last.fm, ListenBrainz). Their keys never leave the server.
   CREATE TABLE IF NOT EXISTS integrations (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

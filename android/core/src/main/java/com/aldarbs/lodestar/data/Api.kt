@@ -113,6 +113,14 @@ class Api(private val http: OkHttpClient, private val store: Store, private val 
     suspend fun stats(period: String, tz: String): Stats =
         get("/api/stats?period=${URLEncoder.encode(period, "UTF-8")}&tz=${URLEncoder.encode(tz, "UTF-8")}")
 
+    // Lyrics for a song (time-synced where they exist), or null when there are none.
+    suspend fun lyrics(track: Track): Lyrics? {
+        val q = listOfNotNull(
+            "title" to track.title, "artist" to track.artist, track.album?.let { "album" to it }, track.durationS?.let { "duration" to it.toString() },
+        ).joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
+        return get<LyricsReply>("/api/tracks/${seg(track.id)}/lyrics?$q").lyrics
+    }
+
     suspend fun preferences(): Preferences = get("/api/preferences")
     suspend fun setQuality(quality: String): Preferences =
         json.decodeFromString(call("/api/preferences", "PATCH", buildJsonObject { put("quality", quality) }))

@@ -41,6 +41,7 @@ Sign-in: the first visit creates the only account (`POST /api/register`); sign-u
 | `GET /api/flac-check` | FLAC check settings, counts, library check progress and flagged songs; `PATCH` with `{ on?, action?: "replace" \| "mark" }` |
 | `POST /api/flac-check/scan` | check the songs not checked yet, in the background; `DELETE` stops it |
 | `GET /api/tracks/:id/flac-check` | check one song now: verdict, note and its spectrogram (`picture`, 0–255 values, time across, pitch up) |
+| `GET /api/tracks/:id/lyrics` | lyrics from LRCLIB, kept once found: `{ lyrics: { synced: [{ at, text }] \| null, plain, instrumental } \| null }` (`at` in ms). For a song not in the library, pass `title`, `artist`, `album`, `duration` |
 | `POST /api/tracks/:id/flac-check/better` | look for a better copy of a flagged song; `.../keep` keeps the one it has |
 | `GET /api/activity` | albums being made ready, ones waiting to retry, how many imports need you, and a running log |
 | `GET /api/preferences` | server-wide choices; `PATCH` with `{ quality: "lossless" \| "hires" \| "compact", fallback: "next-best" \| "wait", discover: [{ id, on }] }` (Discover sections in order: new, picks, similar, charts) |

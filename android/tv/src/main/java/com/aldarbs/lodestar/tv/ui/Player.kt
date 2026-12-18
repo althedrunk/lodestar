@@ -16,6 +16,10 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -35,6 +39,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -69,6 +74,7 @@ fun PlayerScreen(graph: TvGraph, go: Go) {
     val ui by graph.player.ui.collectAsStateWithLifecycle()
     val starred by graph.starred.collectAsStateWithLifecycle()
     val style by graph.store.visualiser.collectAsStateWithLifecycle()
+    val lyricsOn by graph.lyricsOn.collectAsStateWithLifecycle()
     val spectrum = rememberSpectrum(graph.player.levels, active = style != "off" && ui.playing)
     val play = remember { FocusRequester() }
     val track = ui.current
@@ -89,14 +95,63 @@ fun PlayerScreen(graph: TvGraph, go: Go) {
             }
             return@BoxWithConstraints
         }
-        Row(
+        val isStarred = track.id in starred || (track.starred && !ui.preview)
+        val controls: @Composable () -> Unit = {
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                RoundButton(Icons.Prev, "Previous", size = 60) { graph.player.previous() }
+                RoundButton(if (ui.playing) Icons.Pause else Icons.Play, if (ui.playing) "Pause" else "Play", size = 76, filled = true, modifier = Modifier.focusRequester(play)) { graph.player.toggle() }
+                RoundButton(Icons.Next, "Next", size = 60) { graph.player.next() }
+                Spacer(Modifier.width(14.dp))
+                RoundButton(if (isStarred) Icons.StarFilled else Icons.StarOutline, if (isStarred) "Unstar" else "Star", lit = isStarred) {
+                    graph.toggleSong(track.id, track.title)
+                }
+                if (!ui.preview) {
+                    RoundButton(Icons.Shuffle, if (ui.shuffle) "Shuffle: on" else "Shuffle: off", lit = ui.shuffle) { graph.player.toggleShuffle() }
+                    RoundButton(
+                        if (ui.repeat == Player.REPEAT_MODE_ONE) Icons.RepeatOne else Icons.Repeat,
+                        when (ui.repeat) { Player.REPEAT_MODE_ONE -> "Repeat: this song"; Player.REPEAT_MODE_ALL -> "Repeat: all"; else -> "Repeat: off" },
+                        lit = ui.repeat != Player.REPEAT_MODE_OFF,
+                    ) { graph.player.cycleRepeat() }
+                }
+                RoundButton(Icons.Lyrics, if (lyricsOn) "Lyrics: on" else "Lyrics: off", lit = lyricsOn) { graph.setLyrics(!lyricsOn) }
+                RoundButton(Icons.Expand, "Full screen") { go.fullScreen() }
+                if (track.albumId.isNotEmpty()) RoundButton(Icons.Library, "Go to album") { go.album(track.albumId) }
+            }
+        }
+        val upNext: @Composable () -> Unit = {
+            ui.upNext.firstOrNull()?.let { next ->
+                Text(
+                    "Next: ${next.title} · ${next.artist}", style = Body.copy(fontSize = 16.sp), color = c.muted,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+        if (lyricsOn) {
+            // Lyrics on: the cover and song move left, the words take the middle.
+            Row(Modifier.fillMaxSize().padding(horizontal = 64.dp, vertical = 48.dp), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
+                Column(Modifier.width(320.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (style == "halo") Glow(spectrum, Modifier.size(320.dp), reach = 1.5f)
+                        Cover(track.cover, 320.dp, RoundedCornerShape(20.dp))
+                    }
+                    Text(track.title, style = Headline.copy(fontSize = 28.sp, lineHeight = 32.sp, letterSpacing = (-0.8).sp), color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+                    Text(listOfNotNull(track.artist, track.album).joinToString(" · "), style = Body.copy(fontSize = 17.sp), color = c.soft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LyricsPanel(graph, track, ui.preview, Modifier.weight(1f).fillMaxWidth())
+                    Scrubber(graph, ui)
+                    controls()
+                    upNext()
+                }
+            }
+        } else Row(
             Modifier.fillMaxSize().padding(horizontal = 80.dp, vertical = 64.dp),
-            horizontalArrangement = Arrangement.spacedBy(64.dp),
+            horizontalArrangement = Arrangement.spacedBy(56.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(contentAlignment = Alignment.Center) {
-                if (style == "halo") Glow(spectrum, Modifier.size(420.dp), reach = 1.5f)
-                Cover(track.cover, 420.dp, RoundedCornerShape(22.dp))
+                if (style == "halo") Glow(spectrum, Modifier.size(380.dp), reach = 1.5f)
+                Cover(track.cover, 380.dp, RoundedCornerShape(22.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -108,34 +163,73 @@ fun PlayerScreen(graph: TvGraph, go: Go) {
                 Spacer(Modifier.height(18.dp))
                 Scrubber(graph, ui)
                 Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    RoundButton(Icons.Prev, "Previous", size = 60) { graph.player.previous() }
-                    RoundButton(if (ui.playing) Icons.Pause else Icons.Play, if (ui.playing) "Pause" else "Play", size = 76, filled = true, modifier = Modifier.focusRequester(play)) { graph.player.toggle() }
-                    RoundButton(Icons.Next, "Next", size = 60) { graph.player.next() }
-                    Spacer(Modifier.width(18.dp))
-                    val isStarred = track.id in starred || (track.starred && !ui.preview)
-                    RoundButton(if (isStarred) Icons.StarFilled else Icons.StarOutline, if (isStarred) "Unstar" else "Star", lit = isStarred) {
-                        graph.toggleSong(track.id, track.title)
-                    }
-                    if (!ui.preview) {
-                        RoundButton(Icons.Shuffle, if (ui.shuffle) "Shuffle: on" else "Shuffle: off", lit = ui.shuffle) { graph.player.toggleShuffle() }
-                        RoundButton(
-                            if (ui.repeat == Player.REPEAT_MODE_ONE) Icons.RepeatOne else Icons.Repeat,
-                            when (ui.repeat) { Player.REPEAT_MODE_ONE -> "Repeat: this song"; Player.REPEAT_MODE_ALL -> "Repeat: all"; else -> "Repeat: off" },
-                            lit = ui.repeat != Player.REPEAT_MODE_OFF,
-                        ) { graph.player.cycleRepeat() }
-                    }
-                    RoundButton(Icons.Expand, "Full screen") { go.fullScreen() }
-                    if (track.albumId.isNotEmpty()) RoundButton(Icons.Library, "Go to album") { go.album(track.albumId) }
-                }
-                ui.upNext.firstOrNull()?.let { next ->
-                    Text(
-                        "Next: ${next.title} · ${next.artist}", style = Body.copy(fontSize = 16.sp), color = c.muted,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
+                controls()
+                upNext()
             }
         }
+    }
+}
+
+// The words, with the line being sung lit and kept in the middle. Lyrics without timings scroll
+// gently through the song instead.
+@Composable
+private fun LyricsPanel(graph: TvGraph, track: com.aldarbs.lodestar.data.Track, preview: Boolean, modifier: Modifier) {
+    val c = Ls.colors
+    var lyrics by remember(track.id) { mutableStateOf<Load<com.aldarbs.lodestar.data.Lyrics?>>(Load.Busy) }
+    LaunchedEffect(track.id) {
+        lyrics = try { Load.Done(graph.api.lyrics(track)) } catch (e: com.aldarbs.lodestar.data.ApiError) { Load.Failed(e.message ?: "") }
+    }
+    // The player's position, read often enough for the words to land on the beat.
+    var position by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(track.id) {
+        while (true) {
+            position = graph.player.exo.currentPosition
+            delay(100)
+        }
+    }
+    val list = rememberLazyListState()
+    val l = (lyrics as? Load.Done)?.value
+    val synced = l?.synced
+    val lines = remember(l) { synced?.map { it.text } ?: l?.plain?.lines() ?: emptyList() }
+    // Shown a touch early, so the line is up as it's sung.
+    val current = if (synced != null) synced.indexOfLast { it.at <= position + 300 } else -1
+    val length = (track.durationS ?: 0) * 1000L
+    LaunchedEffect(current, lines.size) {
+        if (synced != null && current >= 0) list.animateScrollToItem(current, -160)
+    }
+    LaunchedEffect(lines.size, synced == null, position / 2000) {
+        if (synced == null && lines.isNotEmpty() && length > 0) {
+            list.animateScrollToItem(((position.toFloat() / length) * lines.size).toInt().coerceIn(0, lines.lastIndex), -160)
+        }
+    }
+    Box(modifier) {
+        val message = when (val s = lyrics) {
+            Load.Busy -> "Finding the lyrics…"
+            is Load.Failed -> "Couldn't get the lyrics just now."
+            is Load.Done -> when {
+                s.value == null -> "No lyrics found for this song."
+                s.value.instrumental && lines.isEmpty() -> "Instrumental"
+                lines.isEmpty() -> "No lyrics found for this song."
+                else -> null
+            }
+        }
+        if (message != null) {
+            Text(message, style = Headline.copy(fontSize = 26.sp), color = c.muted, modifier = Modifier.align(Alignment.CenterStart))
+            return@Box
+        }
+        LazyColumn(state = list, userScrollEnabled = false, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 160.dp)) {
+            itemsIndexed(lines) { i, line ->
+                val lit = synced == null || i == current
+                val past = synced != null && i < current
+                Text(
+                    line.ifBlank { "♪" },
+                    style = Headline.copy(fontSize = if (i == current) 32.sp else 26.sp, lineHeight = 38.sp, letterSpacing = (-0.6).sp),
+                    color = when { i == current -> c.inkHi; lit -> c.soft; past -> c.faint; else -> c.muted },
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+            }
+        }
+        if (preview) Quiet("Preview: 30 seconds of the song", Modifier.align(Alignment.TopStart))
     }
 }
 

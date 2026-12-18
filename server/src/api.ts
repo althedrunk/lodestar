@@ -19,6 +19,7 @@ import { config } from "./config.ts";
 import * as connections from "./connections.ts";
 import { HistoryError, historyTotals, importLastfm, importListenBrainz, importSpotify, listHistoryImports, recordOwnPlay, removeHistoryImport } from "./history.ts";
 import { stats } from "./stats.ts";
+import { lyricsFor } from "./lyrics.ts";
 import { spotlights } from "./spotlight.ts";
 import { notePlaying, playGain, typicalGain } from "./level.ts";
 import { discover, layout as discoverLayout, saveLayout as saveDiscoverLayout } from "./discover.ts";
@@ -536,6 +537,21 @@ app.patch("/api/flac-check", async (c) => {
 });
 app.post("/api/flac-check/scan", (c) => { startScan(); return c.json(flacSummary()); });
 app.delete("/api/flac-check/scan", (c) => { stopScan(); return c.json(flacSummary()); });
+// Lyrics for a song, time-synced where LRCLIB has them. A song that isn't in the library yet (a
+// preview) is looked up by the title, artist, album and duration the app sends.
+app.get("/api/tracks/:id/lyrics", async (c) => {
+  const id = deezer.dzId(c.req.param("id"));
+  const row = get<{ title: string; artist: string; album: string | null; duration_s: number | null }>(
+    "SELECT t.title, t.artist_name AS artist, a.title AS album, t.duration_s FROM tracks t LEFT JOIN albums a ON a.id = t.album_id WHERE t.id = ?", id);
+  const q = (k: string) => c.req.query(k)?.trim() || null;
+  const song = row
+    ? { title: row.title, artist: row.artist, album: row.album, durationS: row.duration_s }
+    : { title: q("title") ?? "", artist: q("artist") ?? "", album: q("album"), durationS: Number(q("duration")) || null };
+  if (!song.title || !song.artist) return c.json({ error: "Not found" }, 404);
+  const lyrics = await lyricsFor(row ? id : `${song.artist.toLowerCase()}|${song.title.toLowerCase()}`, song);
+  return c.json({ lyrics });
+});
+
 app.get("/api/tracks/:id/flac-check", async (c) => {
   try { return c.json(await spectrumFor(deezer.dzId(c.req.param("id")))); }
   catch (e) { const r = flacError(e); return c.json({ error: r.error }, r.status); }
