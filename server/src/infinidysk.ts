@@ -117,3 +117,79 @@ export async function version(): Promise<string> {
   const body = await sab<SabResponse & { version?: string }>({ mode: "version" });
   return body.version ?? "unknown";
 }
+
+// ---------- Compressed extras ----------
+//
+// InfiniDysk streams files straight out of RAR and 7z archives, which only works for files
+// the archive stored as they are. Music releases often store the songs but compress the small
+// text files that ride along (rip logs, cue sheets, playlists), and InfiniDysk then fails the
+// whole import over one of them. Its "Blocked files" setting leaves files out of every import
+// before that check, so Lodestar adds these to it. None of them is media, so blocking them
+// changes nothing for anything else that uses InfiniDysk.
+export const EXTRAS = ["*.log", "*.cue", "*.txt", "*.m3u", "*.m3u8", "*.accurip", "*.md5", "*.ffp", "*.sha1"];
+// Other non-media files that may be blocked when one of them is what tripped the import.
+const ALSO_BLOCKABLE = new Set(["jpg", "jpeg", "png", "gif", "bmp", "webp", "pdf", "htm", "html", "url"]);
+
+const PACKED = /^(.+?): compressed (?:RAR|7z) archives cannot be streamed/;
+const blockable = (ext: string) => ALSO_BLOCKABLE.has(ext) || EXTRAS.includes(`*.${ext}`);
+
+// Reads InfiniDysk's failure for a compressed file. `extra` is the pattern that would leave it
+// out, when it is a file Lodestar can do without; null when it is a song or anything else.
+export function compressedFile(failMessage: string | null | undefined): { name: string; extra: string | null } | null {
+  const name = PACKED.exec(String(failMessage ?? ""))?.[1];
+  if (!name) return null;
+  const leaf = name.split(/[\\/]/).pop() ?? name;
+  const ext = leaf.includes(".") ? leaf.split(".").pop()!.toLowerCase() : "";
+  return { name: leaf, extra: ext && blockable(ext) ? `*.${ext}` : null };
+}
+
+interface SettingsView { revision: string; locked?: string[]; settings?: { queue?: { extra_blocklist?: string[] } } }
+
+// Adds `patterns` to InfiniDysk's Blocked files. Returns the ones that weren't there before.
+export async function blockFiles(patterns: string[]): Promise<string[]> {
+  const view = (await (await api("/settings")).json()) as SettingsView;
+  if (view.locked?.includes("queue.extra_blocklist")) throw new Error("its Blocked files are set by an environment variable");
+  const have = view.settings?.queue?.extra_blocklist ?? [];
+  const lower = new Set(have.map((p) => p.trim().toLowerCase()));
+  const added = [...new Set(patterns)].filter((p) => !lower.has(p.toLowerCase()));
+  if (!added.length) return [];
+  await api("/settings", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ revision: view.revision, changes: { queue: { extra_blocklist: [...have, ...added] } } }),
+  });
+  return added;
+}
+
+// Runs a failed job again from the NZB InfiniDysk kept. Returns the new job's id.
+export async function retry(nzoId: string): Promise<string> {
+  const body = await sab<SabResponse & { nzo_id?: string | null; nzo_ids?: string[] }>({ mode: "retry", value: nzoId });
+  const id = body.nzo_id ?? body.nzo_ids?.[0];
+  if (!id) throw new Error("InfiniDysk did not queue the retry");
+  return id;
+}
+
+// Jobs that are already a retry of this kind, so the same failure can't go round in a loop,
+// and the failed jobs they replaced, which aren't strangers in the category.
+const retried = new Set<string>();
+const replaced = new Set<string>();
+export const wasReplaced = (nzoId: string) => replaced.has(nzoId);
+
+// After a failure over a compressed extra: makes sure it (and the usual extras) are blocked
+// and runs the job again. `queued` records the new job's id before anything else can look.
+// Returns the new job, or null when it isn't that failure, the file is one Lodestar can't do
+// without, or this job was itself such a retry.
+export async function retryWithoutExtras(
+  nzoId: string, failMessage: string | null | undefined, queued: (id: string) => void,
+): Promise<{ id: string; file: string; added: string[] } | null> {
+  const packed = compressedFile(failMessage);
+  if (!packed?.extra || retried.has(nzoId)) return null;
+  const added = await blockFiles([...EXTRAS, packed.extra]);
+  const id = await retry(nzoId);
+  retried.add(id);
+  replaced.add(nzoId);
+  queued(id);
+  // The failed job stays in history beside its retry; it isn't wanted there.
+  await forgetHistory(nzoId).catch(() => {});
+  return { id, file: packed.name, added };
+}
