@@ -2,7 +2,11 @@
 // (/api/remote/listen, server-sent events) and says what it's playing; the phone lists the TVs
 // that are listening and sends them commands. Nothing is stored: a TV is listed only while
 // it's connected. The TV also says whether shuffle and repeat are on and what's up next, so the
-// phone can show the TV's player as it is and control all of it.
+// phone can show the TV's player as it is and control all of it, volume included.
+//
+// The phone keeps its own line open (/api/remote/watch) while it's using Play on, and hears
+// straight away whenever a TV connects, goes, or changes what it's doing, instead of asking
+// every second or two.
 
 import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
@@ -18,6 +22,9 @@ export interface PlayerState {
   repeat: "off" | "all" | "one";
   preview: boolean;
   upNext: RemoteTrack[];
+  // The TV's volume, in its own steps. fixed: the TV can only be turned up or down a step
+  // (its sound goes to an amplifier or TV that keeps the level), so there's no level to show.
+  volume: { level: number; max: number; fixed: boolean } | null;
   at: number;
 }
 
@@ -38,7 +45,23 @@ interface Listener { id: string; userId: number; name: string; state: PlayerStat
 
 const players = new Map<string, Listener>();
 
-const ACTIONS = new Set(["play", "preview", "toggle", "pause", "resume", "next", "previous", "seek", "shuffle", "repeat", "jump"]);
+// Phones watching for changes, by account.
+interface Watcher { userId: number; send: (list: ReturnType<typeof listPlayers>) => Promise<unknown> }
+const watchers = new Set<Watcher>();
+function changed(userId: number) {
+  const list = listPlayers(userId);
+  for (const w of watchers) if (w.userId === userId) w.send(list).catch(() => watchers.delete(w));
+}
+
+const ACTIONS = new Set(["play", "preview", "toggle", "pause", "resume", "next", "previous", "seek", "shuffle", "repeat", "jump", "volume"]);
+
+function volumeOf(v: unknown): PlayerState["volume"] {
+  if (!v || typeof v !== "object") return null;
+  const x = v as Record<string, unknown>;
+  const max = Number(x.max), level = Number(x.level);
+  if (!Number.isFinite(max) || max <= 0 || max > 1000 || !Number.isFinite(level)) return null;
+  return { level: Math.max(0, Math.min(max, Math.round(level))), max: Math.round(max), fixed: x.fixed === true };
+}
 
 export function listen(c: Context) {
   const user = sessionUser(c);
@@ -53,10 +76,16 @@ export function listen(c: Context) {
       send: (command) => stream.writeSSE({ event: "command", data: JSON.stringify(command) }),
     };
     players.set(device.id, me);
+    changed(user.id);
     let open = true;
+    const gone = () => {
+      if (players.get(device.id) !== me) return;
+      players.delete(device.id);
+      changed(user.id);
+    };
     stream.onAbort(() => {
       open = false;
-      if (players.get(device.id) === me) players.delete(device.id);
+      gone();
     });
     await stream.writeSSE({ event: "hello", data: JSON.stringify({ id: device.id }) });
     // A ping now and then keeps proxies from closing a quiet connection.
@@ -64,7 +93,27 @@ export function listen(c: Context) {
       await stream.sleep(20_000);
       if (open) await stream.writeSSE({ event: "ping", data: String(now()) }).catch(() => { open = false; });
     }
-    if (players.get(device.id) === me) players.delete(device.id);
+    gone();
+  });
+}
+
+// The phone's side: the TVs as they are now, then again each time anything about them changes.
+export function watch(c: Context) {
+  const user = sessionUser(c);
+  if (!user) return c.json({ error: "Unauthorised" }, 401);
+  c.header("X-Accel-Buffering", "no");
+  c.header("Cache-Control", "no-cache");
+  return streamSSE(c, async (stream) => {
+    const me: Watcher = { userId: user.id, send: (list) => stream.writeSSE({ event: "players", data: JSON.stringify({ players: list }) }) };
+    watchers.add(me);
+    let open = true;
+    stream.onAbort(() => { open = false; watchers.delete(me); });
+    await me.send(listPlayers(user.id));
+    while (open) {
+      await stream.sleep(20_000);
+      if (open) await stream.writeSSE({ event: "ping", data: String(now()) }).catch(() => { open = false; });
+    }
+    watchers.delete(me);
   });
 }
 
@@ -80,8 +129,10 @@ export function saveState(c: Context, body: Record<string, unknown>) {
     repeat: REPEAT.has(String(body.repeat)) ? body.repeat as PlayerState["repeat"] : "off",
     preview: body.preview === true,
     upNext: Array.isArray(body.upNext) ? body.upNext.slice(0, 30).map(trackOf).filter((t): t is RemoteTrack => t !== null) : [],
+    volume: volumeOf(body.volume),
     at: now(),
   };
+  changed(player.userId);
   return true;
 }
 
@@ -104,6 +155,9 @@ export async function command(userId: number, id: string, body: Record<string, u
   if (typeof body.on === "boolean") out.on = body.on;
   if (typeof body.mode === "string" && REPEAT.has(body.mode)) out.mode = body.mode;
   if (typeof body.trackId === "string") out.trackId = body.trackId;
+  // Volume: a level in the TV's own steps, or a step up (1) or down (-1).
+  if (typeof body.level === "number" && Number.isFinite(body.level)) out.level = Math.max(0, Math.round(body.level));
+  if (body.step === 1 || body.step === -1) out.step = body.step;
   if (body.song && typeof body.song === "object") out.song = body.song;
   await player.send(out);
   return null;

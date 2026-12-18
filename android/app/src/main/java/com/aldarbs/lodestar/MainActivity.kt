@@ -26,6 +26,16 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.DEBUG) intent?.getStringExtra("shot")?.let(graph::shot)
     }
 
+    // Playing on a TV, the volume buttons turn the TV up and down instead of the phone.
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        val up = keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP
+        if ((up || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) && graph.playOn.target.value != null) {
+            graph.playOn.stepVolume(up)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         steer(intent)

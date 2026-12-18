@@ -3,6 +3,7 @@
 package com.aldarbs.lodestar.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
@@ -127,6 +128,51 @@ class Api(private val http: OkHttpClient, private val store: Store, private val 
     // Play on: the TVs listening now, and sending one a command (see docs/api.md).
     suspend fun players(): List<RemotePlayer> = get<RemotePlayers>("/api/remote/players").players
     suspend fun command(playerId: String, body: JsonObject) { call("/api/remote/players/${seg(playerId)}", "POST", body) }
+
+    // The same list, live: onPlayers hears it at once and then each time a TV changes, until the
+    // line drops (returns true) or the server is too old to have it (returns false). Blocks, so
+    // call it off the main thread; cancelling the coroutine closes the line.
+    suspend fun watchPlayers(onPlayers: (List<RemotePlayer>) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url("/api/remote/watch")).header("Accept", "text/event-stream").build()
+        val open = stream.newCall(request)
+        // Reading blocks, so cancelling has to cut the line itself.
+        val cut = launch { try { kotlinx.coroutines.awaitCancellation() } finally { open.cancel() } }
+        try {
+            open.execute().use { response ->
+                if (response.code == 404) return@withContext false
+                if (response.code == 401) { onSignedOut(); throw SignedOut() }
+                if (!response.isSuccessful) return@withContext true
+                val source = response.body?.source() ?: return@withContext true
+                var event = ""
+                val data = StringBuilder()
+                while (true) {
+                    val line = source.readUtf8Line() ?: break
+                    when {
+                        line.startsWith("event:") -> event = line.removePrefix("event:").trim()
+                        line.startsWith("data:") -> data.append(line.removePrefix("data:").trim())
+                        line.isEmpty() -> {
+                            if (event == "players") runCatching { json.decodeFromString<RemotePlayers>(data.toString()) }.getOrNull()?.let { onPlayers(it.players) }
+                            event = ""
+                            data.clear()
+                        }
+                    }
+                }
+            }
+            true
+        } catch (e: IOException) {
+            true
+        } finally {
+            cut.cancel()
+        }
+    }
+    // Lines that stay open as long as they like; only connecting has a time limit.
+    private val stream by lazy { http.newBuilder().readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS).build() }
+
+    // Keep the music going: more of your songs that suit the ones just played (most recent first).
+    suspend fun radio(seeds: List<String>, leaveOut: List<String>): List<Track> {
+        val q = "seeds=" + URLEncoder.encode(seeds.take(10).joinToString(","), "UTF-8") + "&not=" + URLEncoder.encode(leaveOut.take(400).joinToString(","), "UTF-8")
+        return get<RadioReply>("/api/radio?$q").tracks
+    }
 
     suspend fun preferences(): Preferences = get("/api/preferences")
     suspend fun setQuality(quality: String): Preferences = setPreference("quality", quality)

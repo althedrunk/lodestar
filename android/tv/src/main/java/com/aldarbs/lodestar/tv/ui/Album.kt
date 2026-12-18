@@ -175,7 +175,7 @@ fun ArtistScreen(graph: TvGraph, go: Go, id: String) {
         }
         item { Box(Modifier.height(28.dp)) }
         a.history?.let { h -> item(key = "you") { YouAnd(a.name, h) } }
-        tileRow("Albums", a.albums, key = { it.id }) { al ->
+        tileRow("Albums", a.albums, key = { it.id }, cover = { it.cover }) { al ->
             Tile(al.cover, al.title, listOfNotNull(al.year?.toString(), al.type?.replaceFirstChar { it.uppercase() }).joinToString(" · ")) { go.album(al.id) }
         }
     }

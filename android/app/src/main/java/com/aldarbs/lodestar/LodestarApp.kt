@@ -92,7 +92,7 @@ class Graph(private val app: Application) {
     val library = Library(api, downloads, scope, ::say, ::offer)
     val player = PlayerHub(
         app, api, http, downloads::playable, com.aldarbs.lodestar.data.OfflineCovers::find,
-        com.aldarbs.lodestar.playback.PlaybackService::class.java, plays, store.evenVolume, scope, ::say,
+        com.aldarbs.lodestar.playback.PlaybackService::class.java, plays, store.evenVolume, scope, ::say, store.keepGoing, store.crossfade,
     )
     val updater = Updater(app, api, http, store, scope, ::say)
     val playOn = PlayOn(api, player, scope, ::say)

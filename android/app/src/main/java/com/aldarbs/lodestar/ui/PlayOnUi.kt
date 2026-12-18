@@ -35,20 +35,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aldarbs.lodestar.Graph
-import kotlinx.coroutines.delay
+import androidx.lifecycle.repeatOnLifecycle
 
-// Looks for TVs while the app is open: often while playing on one, now and then otherwise.
+// Tells Play on when the app is on screen, so it keeps a live line to the server for TVs
+// coming and going (it also keeps one while you're playing on a TV, app open or not).
 @Composable
 fun WatchPlayOn(graph: Graph) {
-    val target by graph.playOn.target.collectAsStateWithLifecycle()
-    val picking by graph.playOn.picking.collectAsStateWithLifecycle()
-    val open by graph.playOn.remoteOpen.collectAsStateWithLifecycle()
-    LaunchedEffect(target != null, picking, open) {
-        while (true) {
-            graph.playOn.refresh()
-            delay(if (open) 1_500 else if (target != null || picking) 3_000 else 30_000)
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            graph.playOn.seen.value = true
+            try { kotlinx.coroutines.awaitCancellation() } finally { graph.playOn.seen.value = false }
         }
     }
+    // Opening the list asks at once, in case the line is still connecting.
+    val picking by graph.playOn.picking.collectAsStateWithLifecycle()
+    LaunchedEffect(picking) { if (picking) graph.playOn.refresh() }
 }
 
 @Composable

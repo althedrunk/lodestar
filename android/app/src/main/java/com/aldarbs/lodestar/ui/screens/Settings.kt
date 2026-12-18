@@ -173,6 +173,35 @@ fun SettingsScreen(graph: Graph, activity: Activity) {
                 "This phone only. Loud songs are turned down to match the rest, so you may want the volume a little higher.",
                 style = Type.small, color = c.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
             )
+            val keep by graph.store.keepGoing.collectAsStateWithLifecycle()
+            Spacer(Modifier.height(8.dp))
+            Text("Keep the music going", style = Type.bodyStrong, color = c.ink, modifier = Modifier.padding(horizontal = 20.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (keep) "When what you're playing runs out, more of your songs like it play next." else "Music stops when what you're playing runs out.",
+                style = Type.small, color = c.muted, modifier = Modifier.padding(horizontal = 20.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((value, label) in listOf(true to "On", false to "Off")) {
+                    Choice(label, keep == value, Modifier.weight(1f)) { graph.store.setKeepGoing(value) }
+                }
+            }
+            val fade by graph.store.crossfade.collectAsStateWithLifecycle()
+            Spacer(Modifier.height(20.dp))
+            Text("Crossfade", style = Type.bodyStrong, color = c.ink, modifier = Modifier.padding(horizontal = 20.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (fade == 0) "Songs run straight into each other, with no gap." else "Each song fades into the next over $fade seconds. Songs that follow on from each other on an album still run straight on.",
+                style = Type.small, color = c.muted, modifier = Modifier.padding(horizontal = 20.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((value, label) in listOf(0 to "Off", 3 to "3s", 6 to "6s", 10 to "10s")) {
+                    Choice(label, fade == value, Modifier.weight(1f)) { graph.store.setCrossfade(value) }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
             }
         }
 

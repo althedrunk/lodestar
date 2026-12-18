@@ -69,6 +69,8 @@ object Icons {
     val Note = line("note", "M9 18V5l11-2v13", circle(6.5f, 18f, 2.5f), circle(17.5f, 16f, 2.5f))
     val Lyrics = line("lyrics", "M4 6h16M4 11h12M4 16h8", circle(17.5f, 18f, 2.5f), "M20 18V10")
     val Queue = line("queue", "M4 6h12M4 11h12M4 16h7", "M15.5 13.5v7l5.5-3.5z")
+    val Volume = line("volume", "M4 9v6h4l5 4V5L8 9z", "M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12")
+    val VolumeLow = line("volume-low", "M4 9v6h4l5 4V5L8 9z", "M16.5 8.5a5 5 0 010 7")
     val Tv = line("tv", rect(3f, 4.5f, 18f, 12.5f, 2f), "M8.5 20.5h7M12 17v3.5")
     val Mic = line("mic", rect(9f, 3f, 6f, 11f, 3f), "M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21")
     val Erase = line("erase", "M9 5h11v14H9l-6-7z", "M12.5 9.5l5 5M17.5 9.5l-5 5")

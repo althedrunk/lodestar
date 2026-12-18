@@ -86,10 +86,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.statsBody(s: Stats, g
     if (Regex("""\d{4}""").matches(s.period) && s.totals.listens >= 50) item(key = "recap") {
         PillButton("Your ${s.period} in review", Modifier.padding(bottom = 32.dp), filled = true, icon = com.aldarbs.lodestar.ui.Icons.Play) { go.recap(s) }
     }
-    tileRow("Top artists", s.artists, key = { "a" + it.name }) { a ->
+    tileRow("Top artists", s.artists, key = { "a" + it.name }, cover = { it.picture }) { a ->
         Tile(a.picture, a.name, plays(a.listens), size = 132.dp, round = true) { a.id?.let(go.artist) }
     }
-    tileRow("Top albums", s.albums, key = { "al" + it.title + it.artist }) { a ->
+    tileRow("Top albums", s.albums, key = { "al" + it.title + it.artist }, cover = { it.cover }) { a ->
         Tile(a.cover, a.title, "${a.artist} · ${plays(a.listens)}") { a.id?.let(go.album) }
     }
     if (s.songs.isNotEmpty()) item(key = "songs") { RowTitle("Top songs") }

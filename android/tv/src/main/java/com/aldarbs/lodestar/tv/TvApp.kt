@@ -52,13 +52,13 @@ class TvGraph(private val app: Application) {
     // Nothing is kept on the TV: every song streams from your server.
     val player = PlayerHub(
         app, api, http, { null }, { null }, TvPlaybackService::class.java,
-        plays, store.evenVolume, scope, ::say,
+        plays, store.evenVolume, scope, ::say, store.keepGoing, store.crossfade,
     )
 
     val updater = TvUpdater(app, scope, ::say)
 
     // Play on: your phone plays things here and controls the TV through your server.
-    val remote = TvRemote(scope, store, http, player, { _library.value }, { api.library().also { setLibrary(it) } })
+    val remote = TvRemote(app, scope, store, http, player, { _library.value }, { api.library().also { setLibrary(it) } })
 
     // Which of your signed-in devices is this TV, so Settings can say so. The server knows a
     // device by the start of its sign-in's SHA-256, so the TV keeps the same.

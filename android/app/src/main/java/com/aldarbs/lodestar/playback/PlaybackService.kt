@@ -1,6 +1,7 @@
 // Keeps music playing with the app in the background, and gives the player a media session:
 // the notification, lock screen, headphones, Bluetooth and Android Auto all go through it.
-// It's a library session, so Android Auto can also browse your music (CarLibrary).
+// It's a library session, so Android Auto can also browse your music (CarLibrary). While you're
+// playing on a TV, the session follows the TV instead (TvSessionPlayer).
 package com.aldarbs.lodestar.playback
 
 import android.app.PendingIntent
@@ -10,6 +11,9 @@ import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import com.aldarbs.lodestar.LodestarApp
 import com.aldarbs.lodestar.MainActivity
 import com.aldarbs.lodestar.R
@@ -18,6 +22,7 @@ import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
     private val scope = MainScope()
+    private var tvPlayer: TvSessionPlayer? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -29,6 +34,12 @@ class PlaybackService : MediaLibraryService() {
         )
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().also { it.setSmallIcon(R.drawable.ic_notification) })
         session = MediaLibrarySession.Builder(this, graph.player.exo, CarLibrary(graph, scope)).setSessionActivity(open).build()
+        val tv = TvSessionPlayer(graph.playOn, scope).also { tvPlayer = it }
+        scope.launch {
+            graph.playOn.target.map { it != null }.distinctUntilChanged().collect { onTv ->
+                session?.player = if (onTv) tv else graph.player.exo
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -42,6 +53,8 @@ class PlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         session?.release()
         session = null
+        tvPlayer?.release()
+        tvPlayer = null
         scope.cancel()
         super.onDestroy()
     }

@@ -91,10 +91,10 @@ fun DiscoverScreen(graph: TvGraph, go: Go) {
                 if (data.sections.isEmpty()) item { Quiet("Every Discover section is switched off. Turn some back on in Settings on the website.") }
                 for (section in data.sections) {
                     when (section.id) {
-                        "new" -> tileRow("New from your artists", section.items.decode<DiscoverRelease>(), key = { it.id }) { r ->
+                        "new" -> tileRow("New from your artists", section.items.decode<DiscoverRelease>(), key = { it.id }, cover = { it.cover }) { r ->
                             Tile(r.cover, r.title, listOf(r.artist, released(r.released)).filter { it.isNotEmpty() }.joinToString(" · ")) { go.album(r.id) }
                         }
-                        "picks" -> tileRow("Songs picked for you", section.items.decode<DiscoverSong>(), key = { it.id }) { t ->
+                        "picks" -> tileRow("Songs picked for you", section.items.decode<DiscoverSong>(), key = { it.id }, cover = { it.album?.cover }) { t ->
                             Tile(
                                 t.album?.cover, t.title, t.artist, starred = t.id in starred,
                                 onLongClick = { graph.toggleSong(t.id, t.title) },
@@ -110,7 +110,7 @@ fun DiscoverScreen(graph: TvGraph, go: Go) {
                             // Loved elsewhere starts with Star all, for the ones not starred yet.
                             val left = if (section.id == "favourites") list.filter { it.id !in starred } else emptyList()
                             val row: List<Any> = (if (left.size > 1) listOf<Any>(StarAll(left.map { it.id })) else emptyList()) + list
-                            tileRow(title, row, key = { if (it is HistorySong) section.id + it.id else section.id + "all" }) { x ->
+                            tileRow(title, row, key = { if (it is HistorySong) section.id + it.id else section.id + "all" }, cover = { (it as? HistorySong)?.album?.cover }) { x ->
                                 when (x) {
                                     is StarAll -> StarAllTile(x.ids.size) { graph.starAll(x.ids) }
                                     is HistorySong -> Tile(
@@ -120,10 +120,10 @@ fun DiscoverScreen(graph: TvGraph, go: Go) {
                                 }
                             }
                         }
-                        "similar" -> tileRow("Artists like yours", section.items.decode<DiscoverArtist>(), key = { it.id }) { a ->
+                        "similar" -> tileRow("Artists like yours", section.items.decode<DiscoverArtist>(), key = { it.id }, cover = { it.picture }) { a ->
                             Tile(a.picture, a.name, a.because.takeIf { it.isNotEmpty() }?.let { "Like $it" }, size = 140.dp, round = true) { go.artist(a.id) }
                         }
-                        "charts" -> tileRow("What's big right now", section.items.decode<ChartAlbum>(), key = { "chart" + it.id }) { a ->
+                        "charts" -> tileRow("What's big right now", section.items.decode<ChartAlbum>(), key = { "chart" + it.id }, cover = { it.cover }) { a ->
                             Tile(a.cover, "${a.position}. ${a.title}", a.artist) { go.album(a.id) }
                         }
                     }

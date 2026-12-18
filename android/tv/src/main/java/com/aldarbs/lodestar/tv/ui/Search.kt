@@ -140,10 +140,10 @@ fun SearchScreen(graph: TvGraph, go: Go) {
                 r.artists.isEmpty() && r.albums.isEmpty() && r.tracks.isEmpty() ->
                     Quiet(if (busy) "Searching…" else "Nothing found for \"${query.trim()}\"", Modifier.padding(top = 60.dp))
                 else -> LazyColumn(contentPadding = PaddingValues(top = 52.dp, bottom = 24.dp)) {
-                    tileRow("Artists", r.artists.take(12), key = { it.id }) { a ->
+                    tileRow("Artists", r.artists.take(12), key = { it.id }, cover = { it.picture }) { a ->
                         Tile(a.picture, a.name, null, size = 132.dp, round = true) { go.artist(a.id) }
                     }
-                    tileRow("Albums", r.albums.take(12), key = { it.id }) { a ->
+                    tileRow("Albums", r.albums.take(12), key = { it.id }, cover = { it.cover }) { a ->
                         Tile(a.cover, a.title, a.artist, size = 150.dp) { go.album(a.id) }
                     }
                     if (r.tracks.isNotEmpty()) item(key = "songs") { RowTitle("Songs") }

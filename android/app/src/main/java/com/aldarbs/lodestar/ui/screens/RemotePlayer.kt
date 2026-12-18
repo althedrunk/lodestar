@@ -152,6 +152,10 @@ fun RemotePlayer(graph: Graph, go: Go, close: () -> Unit) {
                         { graph.playOn.cycleRepeat() }, tint = if (state.repeat != "off") c.accent else c.muted, size = 48.dp, enabled = !state.preview,
                     )
                 }
+                state.volume?.let { v ->
+                    Spacer(Modifier.height(12.dp))
+                    TvVolume(v, { graph.playOn.setVolume(it) }, { graph.playOn.stepVolume(it) })
+                }
                 Spacer(Modifier.height(30.dp))
                 if (state.upNext.isNotEmpty()) {
                     Text("Up next on ${tv.name}", style = Type.heading.copy(fontSize = 19.sp), color = c.ink, modifier = Modifier.padding(horizontal = 28.dp))
@@ -180,5 +184,27 @@ fun RemotePlayer(graph: Graph, go: Go, close: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+// The TV's volume: a slider, or just down and up where the TV's sound goes to a TV or amplifier
+// that keeps its own level. The phone's volume buttons do the same while this is open.
+@Composable
+private fun TvVolume(v: com.aldarbs.lodestar.data.RemoteVolume, set: (Int) -> Unit, step: (Boolean) -> Unit) {
+    val c = Ls.colors
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(Icons.VolumeLow, "TV volume down", { step(false) }, tint = c.muted, size = 44.dp)
+        if (v.fixed) {
+            Text("TV volume", style = Type.small, color = c.faint, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        } else {
+            var scrub by remember { mutableStateOf<Float?>(null) }
+            Box(Modifier.weight(1f)) {
+                SeekBar(scrub ?: (v.level.toFloat() / v.max.coerceAtLeast(1)), onScrub = { scrub = it }, onDone = { f ->
+                    scrub = null
+                    set(Math.round(f * v.max))
+                })
+            }
+        }
+        IconButton(Icons.Volume, "TV volume up", { step(true) }, tint = c.muted, size = 44.dp)
     }
 }

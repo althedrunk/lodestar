@@ -1,6 +1,9 @@
 // Play on: while signed in, the TV keeps a line open to your server so your phone can play things
 // here and control it, and tells the server what it's playing so the phone can show it. The line
-// reconnects on its own, backing off when the server can't be reached.
+// reconnects on its own, backing off when the server can't be reached. The phone can also set
+// the TV's volume. Where the Shield's sound goes to a TV or amplifier that keeps its own level
+// (HDMI-CEC), Android can't say what that level is, but stepping it still works: Android passes
+// the step on to the TV, as the remote's own volume buttons do.
 package com.aldarbs.lodestar.tv
 
 import com.aldarbs.lodestar.data.LooseSong
@@ -45,9 +48,12 @@ private data class RemoteCommand(
     val on: Boolean? = null,
     val mode: String? = null,
     val trackId: String? = null,
+    val level: Int? = null,
+    val step: Int? = null,
 )
 
 class TvRemote(
+    context: android.content.Context,
     private val scope: CoroutineScope,
     private val store: Store,
     http: OkHttpClient,
@@ -63,6 +69,7 @@ class TvRemote(
     // The open line itself, so signing out can cut it at once rather than when it next goes quiet.
     @Volatile private var call: okhttp3.Call? = null
     private var reporting: Job? = null
+    private val audio = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
 
     // Fires when the phone starts something, so the TV can show the player.
     private val _played = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -86,9 +93,20 @@ class TvRemote(
                 player.ui.map { listOf(it.current?.id, it.playing, it.shuffle, it.repeat, it.preview, it.upNext.map { t -> t.id }) }
                     .distinctUntilChanged().collect { report() }
             }
+            // Seeking on the TV itself (scrubbing with the remote) moves the phone's seek bar too.
+            player.exo.addListener(object : Player.Listener {
+                override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+                    if (reason == Player.DISCONTINUITY_REASON_SEEK) scope.launch { report() }
+                }
+            })
+            // Every 10 seconds while playing, and as soon as the volume changes (the remote's buttons too).
+            var heard = volumeNow()
+            var ticks = 0
             while (isActive) {
-                delay(10_000)
-                if (player.ui.value.playing) report()
+                delay(2_000)
+                ticks++
+                val v = volumeNow()
+                if (v != heard || (ticks % 5 == 0 && player.ui.value.playing)) { heard = v; report() }
             }
         }
     }
@@ -154,10 +172,27 @@ class TvRemote(
                     repeat(3) { if (player.exo.repeatMode != want) player.cycleRepeat() }
                 }
                 "jump" -> command.trackId?.let { player.jumpTo(it) }
+                "volume" -> {
+                    val stream = android.media.AudioManager.STREAM_MUSIC
+                    when {
+                        command.step != null -> audio.adjustStreamVolume(
+                            stream,
+                            if (command.step > 0) android.media.AudioManager.ADJUST_RAISE else android.media.AudioManager.ADJUST_LOWER,
+                            android.media.AudioManager.FLAG_SHOW_UI,
+                        )
+                        command.level != null && !audio.isVolumeFixed ->
+                            audio.setStreamVolume(stream, command.level.coerceIn(0, audio.getStreamMaxVolume(stream)), android.media.AudioManager.FLAG_SHOW_UI)
+                    }
+                }
             }
             delay(300)
             report()
         }
+    }
+
+    private fun volumeNow(): Triple<Int, Int, Boolean> {
+        val stream = android.media.AudioManager.STREAM_MUSIC
+        return Triple(audio.getStreamVolume(stream), audio.getStreamMaxVolume(stream), audio.isVolumeFixed)
     }
 
     private suspend fun report() {
@@ -177,6 +212,8 @@ class TvRemote(
             val t = ui.current
             if (t != null) putJsonObject("track") { song(t) }
             putJsonArray("upNext") { ui.upNext.take(30).forEach { u -> addJsonObject { song(u) } } }
+            val (level, max, fixed) = volumeNow()
+            putJsonObject("volume") { put("level", level); put("max", max); put("fixed", fixed) }
         }.toString()
         withContext(Dispatchers.IO) {
             runCatching {

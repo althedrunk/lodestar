@@ -312,10 +312,19 @@ data class RemoteTrack(val id: String, val title: String, val artist: String, va
 data class RemoteState(
     val playing: Boolean = false, val track: RemoteTrack? = null, val positionMs: Long = 0, val at: Long = 0,
     val shuffle: Boolean = false, val repeat: String = "off", val preview: Boolean = false, val upNext: List<RemoteTrack> = emptyList(),
+    val volume: RemoteVolume? = null,
 )
+
+// The TV's volume in its own steps. fixed: it can only be stepped up or down (the sound goes
+// to a TV or amplifier that keeps the level), so there's no level to show.
+@Serializable
+data class RemoteVolume(val level: Int = 0, val max: Int = 15, val fixed: Boolean = false)
 
 @Serializable
 data class RemotePlayer(val id: String, val name: String, val state: RemoteState? = null, val ageMs: Long? = null)
 
 @Serializable
 data class RemotePlayers(val players: List<RemotePlayer> = emptyList())
+
+@Serializable
+data class RadioReply(val tracks: List<Track> = emptyList())

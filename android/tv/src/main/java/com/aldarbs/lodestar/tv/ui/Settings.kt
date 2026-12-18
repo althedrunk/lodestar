@@ -174,6 +174,27 @@ private fun SoundSection(graph: TvGraph) {
             if (even) "Every song plays at the same loudness, so you don't have to keep reaching for the remote." else "Songs play as loud as they were made.",
             style = Body.copy(fontSize = 15.sp), color = Ls.colors.muted,
         )
+        val keep by graph.store.keepGoing.collectAsStateWithLifecycle()
+        Label("Keep the music going")
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Choice("On", keep) { graph.store.setKeepGoing(true) }
+            Choice("Off", !keep) { graph.store.setKeepGoing(false) }
+        }
+        Text(
+            if (keep) "When what you're playing runs out, more of your songs like it play next." else "Music stops when what you're playing runs out.",
+            style = Body.copy(fontSize = 15.sp), color = Ls.colors.muted,
+        )
+        val fade by graph.store.crossfade.collectAsStateWithLifecycle()
+        Label("Crossfade")
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            for ((value, label) in listOf(0 to "Off", 3 to "3s", 6 to "6s", 10 to "10s")) {
+                Choice(label, fade == value) { graph.store.setCrossfade(value) }
+            }
+        }
+        Text(
+            if (fade == 0) "Songs run straight into each other, with no gap." else "Each song fades into the next over $fade seconds. Songs that follow on from each other on an album still run straight on.",
+            style = Body.copy(fontSize = 15.sp), color = Ls.colors.muted,
+        )
     }
 }
 

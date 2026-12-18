@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What shows the moment Lodestar opens, before the app draws: the wordmark on the night
+     background. The app draws the same and fades it away (LaunchCurtain in Shell.kt). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/night" />
+    <item android:width="288dp" android:height="63dp" android:gravity="center" android:drawable="@drawable/wordmark" />
+</layer-list>

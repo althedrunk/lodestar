@@ -1,7 +1,10 @@
 // Play on: your phone as a remote for Lodestar on a TV. Pick a TV and what was playing here moves
 // there; from then on, anything you play in the app plays on the TV, and the bar at the bottom
 // controls it, until you press X. Commands go through your server, so the phone and TV only need
-// to reach it (see server/src/remote.ts).
+// to reach it (see server/src/remote.ts). While you're playing on a TV, or the app is open, the
+// phone keeps a live line to the server and hears about any change on the TV straight away.
+// (Servers from before that only answer when asked, so with those it asks every few seconds.)
+// The TV's volume can be set from here too, and from the phone's own volume buttons.
 package com.aldarbs.lodestar
 
 import com.aldarbs.lodestar.data.Api
@@ -13,7 +16,11 @@ import com.aldarbs.lodestar.data.Track
 import com.aldarbs.lodestar.data.json
 import com.aldarbs.lodestar.playback.PlayerHub
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -42,21 +49,83 @@ class PlayOn(private val api: Api, private val player: PlayerHub, private val sc
     private val _syncedAt = MutableStateFlow(0L)
     val syncedAt: StateFlow<Long> = _syncedAt.asStateFlow()
     // A change made here waits a moment before the TV's word replaces it, so buttons don't flicker.
+    // What the TV says meanwhile is kept and shown when the moment's up.
     private var heldUntil = 0L
+    private var held: RemotePlayer? = null
+    private var holdJob: Job? = null
+
+    // The app is on screen (set by WatchPlayOn).
+    val seen = MutableStateFlow(false)
+    // The live line works (false: an older server, so ask every few seconds instead).
+    @Volatile private var live = false
+
+    init {
+        // Keep the line open while it's wanted: the app is open, or you're playing on a TV.
+        scope.launch {
+            var line: Job? = null
+            combine(seen, _target) { s, t -> s || t != null }.distinctUntilChanged().collect { want ->
+                line?.cancel()
+                line = if (want) scope.launch { keepWatching() } else null
+            }
+        }
+    }
+
+    private suspend fun keepWatching() {
+        var wait = 2_000L
+        while (true) {
+            val opened = android.os.SystemClock.elapsedRealtime()
+            val ok = try {
+                api.watchPlayers { list -> scope.launch { apply(list) } }
+            } catch (e: com.aldarbs.lodestar.data.SignedOut) {
+                delay(30_000)
+                continue
+            } catch (e: ApiError) { false }
+            if (!ok) {
+                // An older server (or signed out): ask now and then instead.
+                live = false
+                while (true) {
+                    refresh()
+                    delay(if (remoteOpen.value) 1_500 else if (_target.value != null || picking.value) 3_000 else 30_000)
+                }
+            }
+            live = true
+            // The line dropped: catch up now, then reconnect, backing off if it keeps dropping.
+            refresh()
+            wait = if (android.os.SystemClock.elapsedRealtime() - opened > 60_000) 2_000L else (wait * 2).coerceAtMost(30_000L)
+            delay(wait)
+        }
+    }
 
     suspend fun refresh() {
         val list = try { api.players() } catch (e: ApiError) { return }
+        apply(list)
+    }
+
+    private fun apply(list: List<RemotePlayer>) {
         _players.value = list
         val t = _target.value ?: return
         val now = list.firstOrNull { it.id == t.id }
+        val clock = android.os.SystemClock.elapsedRealtime()
         if (now == null) {
             stop(quiet = true)
             remoteOpen.value = false
             say("${t.name} isn't connected any more, so music plays here again")
-        } else if (android.os.SystemClock.elapsedRealtime() >= heldUntil) {
-            _target.value = now
-            _syncedAt.value = android.os.SystemClock.elapsedRealtime() - (now.ageMs ?: 0)
+        } else if (clock >= heldUntil) {
+            show(now)
+        } else {
+            held = now
+            holdJob?.cancel()
+            holdJob = scope.launch {
+                delay(heldUntil - clock)
+                held?.let { if (_target.value?.id == it.id) show(it) }
+                held = null
+            }
         }
+    }
+
+    private fun show(tv: RemotePlayer) {
+        _target.value = tv
+        _syncedAt.value = android.os.SystemClock.elapsedRealtime() - (tv.ageMs ?: 0)
     }
 
     // Where the TV is in the song now, worked out from what it last said.
@@ -75,6 +144,7 @@ class PlayOn(private val api: Api, private val player: PlayerHub, private val sc
         _target.value = t.copy(state = change(s.copy(positionMs = position)))
         _syncedAt.value = android.os.SystemClock.elapsedRealtime()
         heldUntil = android.os.SystemClock.elapsedRealtime() + 1500
+        held = null
     }
 
     fun toggle() { guess { it.copy(playing = !it.playing) }; action("toggle") }
@@ -95,6 +165,21 @@ class PlayOn(private val api: Api, private val player: PlayerHub, private val sc
         send(buildJsonObject { put("action", "jump"); put("trackId", trackId) })
     }
 
+    // The TV's volume: a level in its own steps, or a step up (1) or down (-1). A TV whose sound
+    // goes to a TV or amplifier that keeps its own level can only be stepped.
+    fun setVolume(level: Int) {
+        val v = _target.value?.state?.volume ?: return
+        if (v.fixed) return
+        val to = level.coerceIn(0, v.max)
+        guess { it.copy(volume = v.copy(level = to)) }
+        send(buildJsonObject { put("action", "volume"); put("level", to) })
+    }
+    fun stepVolume(up: Boolean) {
+        val v = _target.value?.state?.volume
+        if (v != null && !v.fixed) guess { it.copy(volume = v.copy(level = (v.level + if (up) 1 else -1).coerceIn(0, v.max))) }
+        send(buildJsonObject { put("action", "volume"); put("step", if (up) 1 else -1) })
+    }
+
     // Move to a TV: what's playing here carries on there, and this phone goes quiet.
     fun choose(tv: RemotePlayer) {
         picking.value = false
@@ -108,6 +193,8 @@ class PlayOn(private val api: Api, private val player: PlayerHub, private val sc
             })
         }
         _syncedAt.value = android.os.SystemClock.elapsedRealtime() - (tv.ageMs ?: 0)
+        // The phone's media session follows the TV now (lock screen, notification, volume buttons).
+        player.connect()
         val current = ui.current
         if (current != null && !ui.preview) {
             sendPlay(listOf(current) + ui.upNext, current.id, null, player.exo.currentPosition)
@@ -144,9 +231,12 @@ class PlayOn(private val api: Api, private val player: PlayerHub, private val sc
         scope.launch {
             try {
                 api.command(tv.id, body)
-                kotlinx.coroutines.delay(700)
-                heldUntil = 0
-                refresh()
+                // With the live line the TV's answer arrives by itself; otherwise go and ask.
+                if (!live) {
+                    delay(700)
+                    heldUntil = 0
+                    refresh()
+                }
             } catch (e: ApiError) {
                 say(e.message ?: "Couldn't reach ${tv.name}")
             }

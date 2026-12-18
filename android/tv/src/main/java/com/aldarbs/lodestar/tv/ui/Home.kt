@@ -66,7 +66,7 @@ fun HomeScreen(graph: TvGraph, go: Go) {
 
 private fun androidx.compose.foundation.lazy.LazyListScope.homeRows(graph: TvGraph, go: Go, home: Home, starred: Set<String>) {
     home.jumpBackIn?.let { j -> item(key = "hero") { Hero(graph, go, j) } }
-    tileRow("Your recent stars", home.recentlyStarred, key = { it.kind + it.id }) { s ->
+    tileRow("Your recent stars", home.recentlyStarred, key = { it.kind + it.id }, cover = { it.cover }) { s ->
         val album = s.albumId ?: s.id.takeIf { s.kind == "album" }
         Tile(
             s.cover, s.title, s.artist,
@@ -76,7 +76,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeRows(graph: TvGra
             },
         ) { if (album != null) go.album(album) }
     }
-    tileRow("On repeat", home.onRepeat, key = { it.id }) { t ->
+    tileRow("On repeat", home.onRepeat, key = { it.id }, cover = { it.cover }) { t ->
         Tile(t.cover, t.title, t.artist, starred = t.id in starred, onLongClick = { graph.toggleSong(t.id, t.title) }) {
             graph.player.playTracks(home.onRepeat.filter { it.ready }, startId = t.id)
             go.player()

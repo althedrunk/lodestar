@@ -22,6 +22,7 @@ import { HistoryError, historyTotals, importLastfm, importListenBrainz, importSp
 import { stats } from "./stats.ts";
 import { lyricsFor } from "./lyrics.ts";
 import * as remote from "./remote.ts";
+import { radio } from "./radio.ts";
 import { spotlights } from "./spotlight.ts";
 import { notePlaying, playGain, typicalGain } from "./level.ts";
 import { discover, layout as discoverLayout, saveLayout as saveDiscoverLayout } from "./discover.ts";
@@ -557,8 +558,22 @@ app.patch("/api/flac-check", async (c) => {
 });
 app.post("/api/flac-check/scan", (c) => { startScan(); return c.json(flacSummary()); });
 app.delete("/api/flac-check/scan", (c) => { stopScan(); return c.json(flacSummary()); });
+// Keep the music going: more of your songs like the ones just played (see radio.ts).
+// seeds and not are comma-separated song ids.
+app.get("/api/radio", async (c) => {
+  const ids = (name: string) => (c.req.query(name) ?? "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 500);
+  const found = await radio(ids("seeds").slice(0, 10), ids("not"), Math.min(50, Number(c.req.query("count")) || 20));
+  const albums = new Map<string, AlbumRow | undefined>();
+  const tracks = found.map((id) => get<TrackRow>("SELECT * FROM tracks WHERE id = ?", id)).filter((t): t is TrackRow => Boolean(t)).map((t) => {
+    if (!albums.has(t.album_id)) albums.set(t.album_id, get<AlbumRow>("SELECT * FROM albums WHERE id = ?", t.album_id));
+    return trackView(t, albums.get(t.album_id));
+  });
+  return c.json({ tracks });
+});
+
 // Play on: TVs listen here for commands from your phone (see remote.ts).
 app.get("/api/remote/listen", (c) => remote.listen(c));
+app.get("/api/remote/watch", (c) => remote.watch(c));
 app.post("/api/remote/state", async (c) => {
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({}));
   return remote.saveState(c, body) ? c.json({ ok: true }) : c.json({ error: "Not listening" }, 409);

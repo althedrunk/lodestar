@@ -63,6 +63,24 @@ class Store(context: Context, private val defaultServer: String = "") {
         _evenVolume.value = on
     }
 
+    // When what you queued runs out, carry on with more of your songs like the last ones.
+    private val _keepGoing = MutableStateFlow(prefs.getBoolean("keepGoing", true))
+    val keepGoing: StateFlow<Boolean> = _keepGoing.asStateFlow()
+
+    fun setKeepGoing(on: Boolean) {
+        prefs.edit { putBoolean("keepGoing", on) }
+        _keepGoing.value = on
+    }
+
+    // Crossfade between songs, in seconds (0: off, songs run straight into each other).
+    private val _crossfade = MutableStateFlow(prefs.getInt("crossfade", 0))
+    val crossfade: StateFlow<Int> = _crossfade.asStateFlow()
+
+    fun setCrossfade(seconds: Int) {
+        prefs.edit { putInt("crossfade", seconds) }
+        _crossfade.value = seconds
+    }
+
     // Lyrics in the full player: stays on or off until you change it.
     private val _lyrics = MutableStateFlow(prefs.getBoolean("lyrics", false))
     val lyrics: StateFlow<Boolean> = _lyrics.asStateFlow()

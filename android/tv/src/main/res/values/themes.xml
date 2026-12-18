@@ -5,6 +5,6 @@
     <color name="polar">#8CC8FF</color>
 
     <style name="Theme.LodestarTv" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/night</item>
+        <item name="android:windowBackground">@drawable/launch</item>
     </style>
 </resources>

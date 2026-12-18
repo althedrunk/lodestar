@@ -118,6 +118,21 @@ fun Field(
     )
 }
 
+// Fetches pictures ahead into the disk cache (not memory, which the screen's own tiles fill as
+// they're drawn), so scrolling to them shows them at once rather than loading in.
+fun prefetchCovers(context: android.content.Context, urls: List<String?>) {
+    val loader = coil3.SingletonImageLoader.get(context)
+    urls.filterNotNull().distinct().take(40).forEach { url ->
+        val at = coverUrl(url, 500) ?: return@forEach
+        loader.enqueue(
+            coil3.request.ImageRequest.Builder(context).data(at)
+                .memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
+                .size(64)
+                .build(),
+        )
+    }
+}
+
 @Composable
 fun Cover(url: String?, size: Dp, shape: Shape = RoundedCornerShape(14.dp), modifier: Modifier = Modifier) {
     AsyncImage(
@@ -154,10 +169,15 @@ fun RowTitle(text: String, modifier: Modifier = Modifier) {
     Text(text, style = Headline.copy(fontSize = 22.sp), color = Ls.colors.ink, modifier = modifier.padding(bottom = 14.dp))
 }
 
-// A titled row of tiles inside a screen's LazyColumn.
-fun <T> LazyListScope.tileRow(title: String, items: List<T>, key: (T) -> Any, tile: @Composable (T) -> Unit) {
+// A titled row of tiles inside a screen's LazyColumn. cover: each tile's picture, fetched for
+// the whole row as soon as it appears, so the ones off to the right are there when you get to them.
+fun <T> LazyListScope.tileRow(title: String, items: List<T>, key: (T) -> Any, cover: ((T) -> String?)? = null, tile: @Composable (T) -> Unit) {
     if (items.isEmpty()) return
     item(key = "row:$title") {
+        if (cover != null) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            LaunchedEffect(items) { prefetchCovers(context, items.map(cover)) }
+        }
         Column(Modifier.fillMaxWidth().padding(bottom = 28.dp)) {
             RowTitle(title)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(22.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)) {

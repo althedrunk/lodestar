@@ -7,6 +7,7 @@
 package com.aldarbs.lodestar.tv.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -81,7 +82,37 @@ fun TvRoot(graph: TvGraph, activity: ComponentActivity) {
             TvAuth.Out -> SignIn(graph)
             is TvAuth.In -> Signed(graph, activity)
         }
+        LaunchCurtain(auth != TvAuth.Checking)
         Note(graph, Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp))
+    }
+}
+
+// Opening the app: the wordmark the TV showed before the app could draw (res/drawable/launch.xml)
+// stays a moment, then lifts and fades away to show the first screen underneath.
+@Composable
+private fun LaunchCurtain(ready: Boolean) {
+    var gone by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    if (gone) return
+    val shown = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(ready) {
+        if (!ready) return@LaunchedEffect
+        delay(300)
+        shown.animateTo(0f, tween(550, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        gone = true
+    }
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }.background(Ls.colors.bg),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(com.aldarbs.lodestar.tv.R.drawable.wordmark), contentDescription = null,
+            modifier = Modifier.width(384.dp).graphicsLayer {
+                val lift = 1f - shown.value
+                scaleX = 1f + lift * 0.06f
+                scaleY = scaleX
+                translationY = -lift * 18.dp.toPx()
+            },
+        )
     }
 }
 
