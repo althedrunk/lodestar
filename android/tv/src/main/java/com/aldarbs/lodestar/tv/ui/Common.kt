@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
@@ -93,7 +94,12 @@ fun RoundButton(
         ) {
             Icon(icon, contentDescription = label, tint = when { filled -> c.onAccent; lit -> c.accent; else -> c.ink }, modifier = Modifier.size((size * 0.4f).dp))
         }
-        Text(if (focused) label else " ", style = Body.copy(fontSize = 13.sp), color = c.soft, modifier = Modifier.padding(top = 6.dp), maxLines = 1)
+        // The name hangs under the button without taking room, so focusing a button never
+        // nudges its neighbours along.
+        Text(
+            if (focused) label else " ", style = Body.copy(fontSize = 13.sp), color = c.soft, maxLines = 1, softWrap = false,
+            modifier = Modifier.padding(top = 6.dp).width(size.dp).wrapContentWidth(unbounded = true),
+        )
     }
 }
 

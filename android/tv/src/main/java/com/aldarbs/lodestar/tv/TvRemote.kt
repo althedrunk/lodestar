@@ -53,6 +53,8 @@ class TvRemote(
     private val stream = http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).build()
     private val http = http
     private var listening: Job? = null
+    // The open line itself, so signing out can cut it at once rather than when it next goes quiet.
+    @Volatile private var call: okhttp3.Call? = null
     private var reporting: Job? = null
 
     // Fires when the phone starts something, so the TV can show the player.
@@ -85,6 +87,8 @@ class TvRemote(
 
     fun stop() {
         listening?.cancel()
+        call?.cancel()
+        call = null
         reporting?.cancel()
         listening = null
         reporting = null
@@ -94,7 +98,8 @@ class TvRemote(
         val base = store.server.trimEnd('/')
         if (base.isEmpty()) return
         val request = Request.Builder().url("$base/api/remote/listen").header("Accept", "text/event-stream").build()
-        stream.newCall(request).execute().use { response ->
+        val open = stream.newCall(request).also { call = it }
+        open.execute().use { response ->
             if (!response.isSuccessful) return
             val source = response.body?.source() ?: return
             var event = ""

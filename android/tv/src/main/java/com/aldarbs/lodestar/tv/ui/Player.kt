@@ -68,6 +68,10 @@ import com.aldarbs.lodestar.ui.SpectrumBars
 import com.aldarbs.lodestar.ui.rememberSpectrum
 import kotlinx.coroutines.delay
 
+// The cover with lyrics off, and the size of the buttons under play, previous and next.
+private val COVER = 380.dp
+private const val EXTRA = 48
+
 @Composable
 fun PlayerScreen(graph: TvGraph, go: Go) {
     val c = Ls.colors
@@ -78,9 +82,15 @@ fun PlayerScreen(graph: TvGraph, go: Go) {
     val spectrum = rememberSpectrum(graph.player.levels, active = style != "off" && ui.playing)
     val play = remember { FocusRequester() }
     val queueButton = remember { FocusRequester() }
+    val lyricsButton = remember { FocusRequester() }
     var queueOpen by remember { mutableStateOf(false) }
     val track = ui.current
     LaunchedEffect(track != null) { runCatching { play.requestFocus() } }
+    // Turning lyrics on or off moves the buttons, so keep focus on the Lyrics button.
+    val firstLyrics = remember { booleanArrayOf(true) }
+    LaunchedEffect(lyricsOn) {
+        if (firstLyrics[0]) firstLyrics[0] = false else runCatching { lyricsButton.requestFocus() }
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
         // A wash of the accent from the top-left, so the page never looks flat.
@@ -98,75 +108,84 @@ fun PlayerScreen(graph: TvGraph, go: Go) {
             return@BoxWithConstraints
         }
         val isStarred = track.id in starred || (track.starred && !ui.preview)
-        val controls: @Composable () -> Unit = {
-            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                RoundButton(Icons.Prev, "Previous", size = 60) { graph.player.previous() }
-                RoundButton(if (ui.playing) Icons.Pause else Icons.Play, if (ui.playing) "Pause" else "Play", size = 76, filled = true, modifier = Modifier.focusRequester(play)) { graph.player.toggle() }
-                RoundButton(Icons.Next, "Next", size = 60) { graph.player.next() }
-                Spacer(Modifier.width(14.dp))
-                RoundButton(if (isStarred) Icons.StarFilled else Icons.StarOutline, if (isStarred) "Unstar" else "Star", size = 52, lit = isStarred) {
+        // Two rows: play, previous and next on their own, then the rest, all one size.
+        val transport: @Composable () -> Unit = {
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                RoundButton(Icons.Prev, "Previous", size = 64) { graph.player.previous() }
+                RoundButton(if (ui.playing) Icons.Pause else Icons.Play, if (ui.playing) "Pause" else "Play", size = 80, filled = true, modifier = Modifier.focusRequester(play)) { graph.player.toggle() }
+                RoundButton(Icons.Next, "Next", size = 64) { graph.player.next() }
+            }
+        }
+        val extras: @Composable () -> Unit = {
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                RoundButton(if (isStarred) Icons.StarFilled else Icons.StarOutline, if (isStarred) "Starred" else "Star", size = EXTRA, lit = isStarred) {
                     graph.toggleSong(track.id, track.title)
                 }
                 if (!ui.preview) {
-                    RoundButton(Icons.Shuffle, if (ui.shuffle) "Shuffle: on" else "Shuffle: off", size = 52, lit = ui.shuffle) { graph.player.toggleShuffle() }
+                    RoundButton(Icons.Shuffle, if (ui.shuffle) "Shuffle: on" else "Shuffle: off", size = EXTRA, lit = ui.shuffle) { graph.player.toggleShuffle() }
                     RoundButton(
                         if (ui.repeat == Player.REPEAT_MODE_ONE) Icons.RepeatOne else Icons.Repeat,
                         when (ui.repeat) { Player.REPEAT_MODE_ONE -> "Repeat: this song"; Player.REPEAT_MODE_ALL -> "Repeat: all"; else -> "Repeat: off" },
-                        size = 52, lit = ui.repeat != Player.REPEAT_MODE_OFF,
+                        size = EXTRA, lit = ui.repeat != Player.REPEAT_MODE_OFF,
                     ) { graph.player.cycleRepeat() }
+                    RoundButton(Icons.Queue, "Up next", size = EXTRA, lit = queueOpen, modifier = Modifier.focusRequester(queueButton)) { queueOpen = true }
                 }
-                RoundButton(Icons.Lyrics, if (lyricsOn) "Lyrics: on" else "Lyrics: off", size = 52, lit = lyricsOn) { graph.setLyrics(!lyricsOn) }
-                RoundButton(Icons.Expand, "Full screen", size = 52) { go.fullScreen() }
-                if (!ui.preview) RoundButton(Icons.Queue, "Up next", size = 52, lit = queueOpen, modifier = Modifier.focusRequester(queueButton)) { queueOpen = true }
-                if (track.albumId.isNotEmpty()) RoundButton(Icons.Library, "Go to album", size = 52) { go.album(track.albumId) }
+                RoundButton(Icons.Lyrics, if (lyricsOn) "Lyrics: on" else "Lyrics: off", size = EXTRA, lit = lyricsOn, modifier = Modifier.focusRequester(lyricsButton)) { graph.setLyrics(!lyricsOn) }
+                RoundButton(Icons.Expand, "Full screen", size = EXTRA) { go.fullScreen() }
+                if (track.albumId.isNotEmpty() && !ui.preview) RoundButton(Icons.Library, "Go to album", size = EXTRA) { go.album(track.albumId) }
             }
         }
         val upNext: @Composable () -> Unit = {
-            ui.upNext.firstOrNull()?.let { next ->
-                Text(
-                    "Next: ${next.title} · ${next.artist}", style = Body.copy(fontSize = 16.sp), color = c.muted,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp),
-                )
-            }
+            Text(
+                ui.upNext.firstOrNull()?.let { "Next: ${it.title} · ${it.artist}" } ?: " ", style = Body.copy(fontSize = 16.sp), color = c.muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
+        val label = if (ui.preview) "PREVIEW · 30 SECONDS" else "NOW PLAYING"
         if (lyricsOn) {
-            // Lyrics on: the cover and song move left, the words take the middle.
-            Row(Modifier.fillMaxSize().padding(horizontal = 64.dp, vertical = 48.dp), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
-                Column(Modifier.width(320.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+            // Lyrics on: the cover and song sit left, the words take the middle, the controls stay
+            // the same as with lyrics off, under the words.
+            Row(Modifier.fillMaxSize().padding(horizontal = 72.dp, vertical = 52.dp), horizontalArrangement = Arrangement.spacedBy(56.dp)) {
+                Column(Modifier.width(300.dp).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
                     Box(contentAlignment = Alignment.Center) {
-                        if (style == "halo") Glow(spectrum, Modifier.size(320.dp), reach = 1.5f)
-                        Cover(track.cover, 320.dp, RoundedCornerShape(20.dp))
+                        if (style == "halo") Glow(spectrum, Modifier.size(300.dp), reach = 1.5f)
+                        Cover(track.cover, 300.dp, RoundedCornerShape(20.dp))
                     }
-                    Text(track.title, style = Headline.copy(fontSize = 28.sp, lineHeight = 32.sp, letterSpacing = (-0.8).sp), color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
-                    Text(listOfNotNull(track.artist, track.album).joinToString(" · "), style = Body.copy(fontSize = 17.sp), color = c.soft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(label, style = BodyStrong.copy(fontSize = 12.sp, letterSpacing = 1.6.sp), color = c.accent, modifier = Modifier.padding(top = 22.dp))
+                    Text(track.title, style = Headline.copy(fontSize = 26.sp, lineHeight = 30.sp, letterSpacing = (-0.8).sp), color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                    Text(listOfNotNull(track.artist, track.album).joinToString(" · "), style = Body.copy(fontSize = 17.sp), color = c.soft, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                 }
-                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight()) {
                     LyricsPanel(graph, track, ui.preview, Modifier.weight(1f).fillMaxWidth())
+                    Spacer(Modifier.height(12.dp))
                     Scrubber(graph, ui)
-                    controls()
-                    upNext()
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+                        transport()
+                        Box(Modifier.padding(top = 14.dp)) { extras() }
+                    }
                 }
             }
         } else Row(
-            Modifier.fillMaxSize().padding(horizontal = 80.dp, vertical = 64.dp),
-            horizontalArrangement = Arrangement.spacedBy(56.dp),
+            Modifier.fillMaxSize().padding(horizontal = 88.dp, vertical = 56.dp),
+            horizontalArrangement = Arrangement.spacedBy(64.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(contentAlignment = Alignment.Center) {
-                if (style == "halo") Glow(spectrum, Modifier.size(340.dp), reach = 1.5f)
-                Cover(track.cover, 340.dp, RoundedCornerShape(22.dp))
+                if (style == "halo") Glow(spectrum, Modifier.size(COVER), reach = 1.5f)
+                Cover(track.cover, COVER, RoundedCornerShape(22.dp))
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    if (ui.preview) "PREVIEW · 30 SECONDS" else "NOW PLAYING",
-                    style = BodyStrong.copy(fontSize = 13.sp, letterSpacing = 1.6.sp), color = c.accent,
-                )
-                Text(track.title, style = Headline.copy(fontSize = 44.sp, lineHeight = 48.sp, letterSpacing = (-1.5).sp), color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(track.artist, track.album).joinToString(" · "), style = Body.copy(fontSize = 20.sp), color = c.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(18.dp))
+            Column(Modifier.weight(1f)) {
+                Text(label, style = BodyStrong.copy(fontSize = 13.sp, letterSpacing = 1.6.sp), color = c.accent)
+                Text(track.title, style = Headline.copy(fontSize = 42.sp, lineHeight = 46.sp, letterSpacing = (-1.4).sp), color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+                Text(listOfNotNull(track.artist, track.album).joinToString(" · "), style = Body.copy(fontSize = 20.sp), color = c.soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+                Spacer(Modifier.height(28.dp))
                 Scrubber(graph, ui)
-                Spacer(Modifier.height(14.dp))
-                controls()
+                Spacer(Modifier.height(16.dp))
+                transport()
+                Spacer(Modifier.height(6.dp))
+                extras()
+                Spacer(Modifier.height(10.dp))
                 upNext()
             }
         }
