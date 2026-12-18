@@ -1,12 +1,17 @@
 // Discover: music you don't have yet, picked from what you star and play. Seeds are your
-// artists, ranked by stars, recent plays and imported listening history. Each section is
-// worked out once a day (or when your stars change) and kept in memory.
+// artists, ranked by stars, recent plays and imported listening history (the last year
+// counting most, all of it a little). Songs and artists you mostly skip are left out. With
+// history imported, three more sections come from it (memories.ts): your favourites from
+// elsewhere, forgotten favourites, and what you play at this time of the week. Each section is
+// worked out once a day (or when your stars change) and kept in memory; the time-of-week one
+// whenever that part of the week changes.
 import * as deezer from "./catalog/deezer.ts";
-import { all, get, run } from "./db.ts";
+import { all, get, matchKey, run } from "./db.ts";
 import { log, message } from "./log.ts";
+import { favourites, forgotten, moment, momentNow, skips } from "./memories.ts";
 import { art, inTurn } from "./stats.ts";
 
-export const SECTIONS = ["new", "picks", "similar", "charts"] as const;
+export const SECTIONS = ["new", "picks", "favourites", "moment", "forgotten", "similar", "charts"] as const;
 export type SectionId = typeof SECTIONS[number];
 export interface LayoutItem { id: SectionId; on: boolean }
 
@@ -49,15 +54,22 @@ async function seeds(): Promise<Seed[]> {
     `SELECT a.artist_id AS id, a.artist_name AS name FROM plays p JOIN tracks t ON t.id = p.track_id
      JOIN albums a ON a.id = t.album_id WHERE p.played_at > ? AND a.artist_id IS NOT NULL
      GROUP BY a.artist_id ORDER BY COUNT(*) DESC LIMIT 20`, Date.now() - 90 * 86400_000), 2);
-  // History has names only; the Stats page has usually looked these up already.
-  const heard = all<{ artist: string }>(
-    `SELECT artist FROM listens WHERE played_at > ? AND source != 'lodestar'
-     GROUP BY lower(artist) ORDER BY COUNT(*) DESC LIMIT 12`, Date.now() - 365 * 86400_000);
-  const found = await inTurn(heard, async (h) => {
-    const hit = await art("artist", h.artist).catch(() => null);
-    return hit?.id ? { id: hit.id, name: h.artist } : null;
-  }, 3);
-  add(found.filter((x): x is { id: string; name: string } => Boolean(x)), 2);
+  // History has names only; the Stats page has usually looked these up already. The last
+  // year counts double; all of it counts too, so old loves still bring new music.
+  const { artists: skipped } = skips();
+  const fromHistory = async (since: number, limit: number, weight: number) => {
+    const heard = all<{ artist: string }>(
+      `SELECT artist FROM listens WHERE played_at > ? AND source != 'lodestar' AND skipped = 0
+       GROUP BY lower(artist) ORDER BY COUNT(*) DESC LIMIT ?`, since, limit).filter((h) => !skipped.has(h.artist.toLowerCase()));
+    const found = await inTurn(heard, async (h) => {
+      const hit = await art("artist", h.artist).catch(() => null);
+      return hit?.id ? { id: hit.id, name: h.artist } : null;
+    }, 3);
+    add(found.filter((x): x is { id: string; name: string } => Boolean(x)), weight);
+  };
+  await fromHistory(Date.now() - 365 * 86400_000, 12, 2);
+  await fromHistory(0, 15, 1);
+  for (const id of [...scores.keys()]) if (skipped.has(scores.get(id)!.name.toLowerCase())) scores.delete(id);
   return [...scores.values()].sort((a, b) => b.score - a.score);
 }
 
@@ -104,6 +116,8 @@ async function picks(list: Seed[], starred: Set<string>, yours: Set<string>, ran
   const seen = new Set(all<{ artist: string; title: string }>(
     `SELECT a.artist_id AS artist, t.title FROM stars s JOIN tracks t ON t.id = s.track_id JOIN albums a ON a.id = t.album_id
      WHERE s.removed_at IS NULL`).map((r) => `${r.artist}|${fold(r.title)}`));
+  const { songs: skippedSongs } = skips();
+  for (const t of mixes.flat()) if (skippedSongs.has(matchKey(t.artist, t.title))) seen.add(`${t.artistId}|${fold(t.title)}`);
   const out: Array<Awaited<ReturnType<typeof deezer.artistRadio>>[number] & { because: string }> = [];
   // Take from each mix in turn, so no one artist's circle fills the list. Artists you
   // already have get one song; new names get up to two.
@@ -138,16 +152,25 @@ async function similar(list: Seed[], yours: Set<string>) {
   return out;
 }
 
-type Section = { id: SectionId; items: unknown[] };
+type Section = { id: SectionId; items: unknown[]; title?: string; slot?: string };
 let cache: { key: string; sections: Map<SectionId, Section> } | null = null;
+// Sections from listening history need some history from elsewhere, or none to speak of.
+const HISTORY: SectionId[] = ["favourites", "moment", "forgotten"];
 let running: Promise<unknown> | null = null;
 
-export async function discover() {
+// The time zone the last visit gave, for work started without one (Home's warm-up).
+let lastZone: string | undefined;
+
+export async function discover(tz?: string) {
+  if (tz) lastZone = tz; else tz = lastZone;
   const day = new Date().toISOString().slice(0, 10);
   const starred = new Set(all<{ track_id: string }>("SELECT track_id FROM stars WHERE removed_at IS NULL").map((r) => r.track_id));
   const key = `${day}|${starred.size}`;
   if (cache?.key !== key) cache = { key, sections: new Map() };
-  const wanted = layout().filter((x) => x.on).map((x) => x.id);
+  // A new part of the week (morning to afternoon, say) brings a new time-of-week section.
+  if (cache.sections.get("moment")?.slot !== momentNow(tz).id) cache.sections.delete("moment");
+  const hasHistory = Boolean(get("SELECT 1 FROM listens WHERE source != 'lodestar' LIMIT 1"));
+  const wanted = layout().filter((x) => x.on && (hasHistory || !HISTORY.includes(x.id))).map((x) => x.id);
   const missing = wanted.filter((id) => !cache!.sections.has(id));
 
   if (missing.length) {
@@ -156,19 +179,22 @@ export async function discover() {
     const still = wanted.filter((id) => !cache!.sections.has(id));
     if (still.length) {
       const build = (async () => {
-        const list = still.some((id) => id !== "charts") ? await seeds() : [];
+        const list = still.some((id) => id !== "charts" && !HISTORY.includes(id)) ? await seeds() : [];
         const yours = new Set(all<{ id: string }>(
           `SELECT DISTINCT a.artist_id AS id FROM stars s JOIN tracks t ON t.id = s.track_id JOIN albums a ON a.id = t.album_id
            WHERE s.removed_at IS NULL AND a.artist_id IS NOT NULL`).map((r) => r.id));
         const random = dailyRandom(day);
-        const make: Record<SectionId, () => Promise<unknown[]>> = {
-          new: () => newReleases(list),
-          picks: () => picks(list, starred, yours, random),
-          similar: () => similar(list, yours),
-          charts: async () => (await deezer.chartAlbums(20)).slice(0, 10),
+        const make: Record<SectionId, () => Promise<Omit<Section, "id">>> = {
+          new: async () => ({ items: await newReleases(list) }),
+          picks: async () => ({ items: await picks(list, starred, yours, random) }),
+          favourites: async () => ({ items: await favourites() }),
+          moment: async () => moment(tz, random),
+          forgotten: async () => ({ items: await forgotten(random) }),
+          similar: async () => ({ items: await similar(list, yours) }),
+          charts: async () => ({ items: (await deezer.chartAlbums(20)).slice(0, 10) }),
         };
         for (const id of still) {
-          try { cache!.sections.set(id, { id, items: await make[id]() }); }
+          try { cache!.sections.set(id, { id, ...await make[id]() }); }
           catch (e) { log.warn(`Discover ${id}: ${message(e)}`); }
         }
       })();

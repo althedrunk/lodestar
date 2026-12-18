@@ -123,7 +123,26 @@ data class ArtistTop(val id: String, val title: String, val durationS: Int? = nu
 data class ArtistAlbum(val id: String, val title: String, val type: String? = null, val year: Int? = null, val cover: String? = null)
 
 @Serializable
-data class ArtistDetail(val id: String, val name: String, val picture: String? = null, val top: List<ArtistTop> = emptyList(), val albums: List<ArtistAlbum> = emptyList())
+data class ArtistDetail(
+    val id: String, val name: String, val picture: String? = null, val top: List<ArtistTop> = emptyList(), val albums: List<ArtistAlbum> = emptyList(),
+    // You and this artist, from your listening history (none when you've never played them).
+    val history: ArtistHistory? = null,
+)
+
+@Serializable
+data class HeardSong(val title: String, val at: Long, val listens: Int = 0)
+
+@Serializable
+data class ArtistMilestone(val n: Int, val title: String, val at: Long)
+
+@Serializable
+data class ArtistHistory(
+    val listens: Int = 0, val minutes: Int = 0, val first: HeardSong, val last: HeardSong, val top: HeardTop,
+    val milestones: List<ArtistMilestone> = emptyList(),
+)
+
+@Serializable
+data class HeardTop(val title: String, val listens: Int = 0)
 
 @Serializable
 data class LibraryReply(val tracks: List<Track> = emptyList())
@@ -150,7 +169,7 @@ fun fallbackDetail(quality: String, fallback: String): String = when {
 }
 
 @Serializable
-data class DiscoverSectionRaw(val id: String, val items: JsonArray = JsonArray(emptyList()))
+data class DiscoverSectionRaw(val id: String, val items: JsonArray = JsonArray(emptyList()), val title: String? = null)
 
 @Serializable
 data class DiscoverReply(val day: String = "", val sections: List<DiscoverSectionRaw> = emptyList())
@@ -160,6 +179,20 @@ data class DiscoverRelease(val id: String, val title: String, val type: String? 
 
 @Serializable
 data class DiscoverSong(val id: String, val title: String, val artist: String, val artistId: String = "", val durationS: Int? = null, val album: AlbumRef? = null, val because: String = "")
+
+@Serializable
+// A song from your listening history in Discover: why it's there ("Played 40 times"), and
+// whether it's in your stars already.
+@Serializable
+data class HistorySong(
+    val id: String, val title: String, val artist: String, val artistId: String = "", val durationS: Int? = null, val album: AlbumRef? = null,
+    val because: String = "", val listens: Int = 0, val lastPlayed: Long = 0, val starred: Boolean = false,
+) {
+    fun loose() = LooseSong(id, title, artist, durationS, album?.cover, album?.id, album?.title)
+}
+
+@Serializable
+data class StarredMany(val starred: List<String> = emptyList())
 
 @Serializable
 data class DiscoverArtist(val id: String, val name: String, val picture: String? = null, val because: String = "")
@@ -233,10 +266,21 @@ data class StatsSong(val title: String, val artist: String, val listens: Int = 0
 data class StatsAlbum(val title: String, val artist: String, val listens: Int = 0, val id: String? = null, val cover: String? = null)
 
 @Serializable
-data class StatsStreak(val days: Int = 0)
+data class StatsStreak(val days: Int = 0, val from: String = "", val to: String = "")
 
 @Serializable
-data class StatsFacts(val daysListened: Int = 0, val perDay: Double = 0.0, val streak: StatsStreak = StatsStreak())
+data class StatsDay(val day: String = "", val listens: Int = 0)
+
+// A round number reached: your Nth listen ("all"), an artist's Nth ("artist"), or the first
+// time you heard an artist ("first").
+@Serializable
+data class Milestone(val kind: String, val n: Int = 0, val artist: String? = null, val title: String = "", val at: Long = 0)
+
+@Serializable
+data class StatsFacts(
+    val daysListened: Int = 0, val perDay: Double = 0.0, val streak: StatsStreak = StatsStreak(),
+    val busiestDay: StatsDay? = null, val topHour: Int? = null, val newArtists: Int? = null, val milestones: List<Milestone> = emptyList(),
+)
 
 @Serializable
 data class Stats(
@@ -247,6 +291,7 @@ data class Stats(
     val songs: List<StatsSong> = emptyList(),
     val albums: List<StatsAlbum> = emptyList(),
     val facts: StatsFacts = StatsFacts(),
+    val week: List<List<Int>> = emptyList(),
 )
 
 @Serializable

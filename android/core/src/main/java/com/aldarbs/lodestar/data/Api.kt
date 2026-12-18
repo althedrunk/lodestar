@@ -84,7 +84,10 @@ class Api(private val http: OkHttpClient, private val store: Store, private val 
 
     suspend fun home(): Home = get("/api/home")
     suspend fun library(): List<Track> = get<LibraryReply>("/api/library").tracks
-    suspend fun discover(): DiscoverReply = get("/api/discover")
+    suspend fun discover(): DiscoverReply = get("/api/discover?tz=${URLEncoder.encode(java.util.TimeZone.getDefault().id, "UTF-8")}")
+    // Several songs into your stars at once (Discover's Star all), up to 100.
+    suspend fun starTracks(ids: List<String>): StarredMany =
+        json.decodeFromString(call("/api/tracks/star", "POST", buildJsonObject { putJsonArray("ids") { ids.forEach { add(it) } } }))
     suspend fun search(q: String): SearchResults = get("/api/search?q=${URLEncoder.encode(q, "UTF-8")}")
     suspend fun album(id: String): AlbumDetail = get("/api/albums/${seg(id)}")
     suspend fun artist(id: String): ArtistDetail = get("/api/artists/${seg(id)}")

@@ -174,8 +174,50 @@ fun ArtistScreen(graph: TvGraph, go: Go, id: String) {
             }
         }
         item { Box(Modifier.height(28.dp)) }
+        a.history?.let { h -> item(key = "you") { YouAnd(a.name, h) } }
         tileRow("Albums", a.albums, key = { it.id }) { al ->
             Tile(al.cover, al.title, listOfNotNull(al.year?.toString(), al.type?.replaceFirstChar { it.uppercase() }).joinToString(" · ")) { go.album(al.id) }
         }
     }
+}
+
+// You and this artist, from your listening history: how much, since when, and milestones.
+// Focusable, so the remote stops on it on the way down the page.
+@Composable
+private fun YouAnd(name: String, h: com.aldarbs.lodestar.data.ArtistHistory) {
+    val c = Ls.colors
+    val day = java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.UK)
+    fun on(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).format(day)
+    val n = { v: Int -> "%,d".format(java.util.Locale.UK, v) }
+    val lines = buildList {
+        add("First listen" to "“${h.first.title}”, on ${on(h.first.at)}")
+        if (h.top.listens > 1) add("Most played" to "“${h.top.title}”, ${n(h.top.listens)} times")
+        h.milestones.takeLast(3).forEach { m -> add("${ordinal(m.n)} listen" to "“${m.title}”, on ${on(m.at)}") }
+    }
+    Column(Modifier.padding(bottom = 32.dp)) {
+        RowTitle("You and $name")
+        Row(
+            Modifier.fillMaxWidth().tvPick(grow = 1.01f, onClick = {}).clip(RoundedCornerShape(18.dp)).background(c.surface).padding(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(40.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(n(h.listens), style = Headline.copy(fontSize = 44.sp, letterSpacing = (-1.5).sp), color = c.accent)
+                Text(if (h.listens == 1) "listen" else "listens", style = Body.copy(fontSize = 15.sp), color = c.soft)
+                Text(if (h.minutes >= 120) "${n(h.minutes / 60)} hours" else "${h.minutes} minutes", style = BodyStrong.copy(fontSize = 18.sp), color = c.ink)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((head, body) in lines) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        Text(head, style = BodyStrong.copy(fontSize = 17.sp), color = c.ink, modifier = Modifier.width(170.dp))
+                        Text(body, style = Body.copy(fontSize = 17.sp), color = c.soft, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun ordinal(v: Int): String {
+    val end = if (v % 100 in 11..13) "th" else when (v % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
+    return "%,d".format(java.util.Locale.UK, v) + end
 }

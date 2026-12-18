@@ -135,6 +135,21 @@ class TvGraph(private val app: Application) {
         }
     }
 
+    // Discover's Star all: every song given, in one go.
+    fun starAll(ids: List<String>) {
+        if (ids.isEmpty()) return
+        scope.launch {
+            try {
+                val done = api.starTracks(ids).starred
+                _starred.value = _starred.value + done
+                say("Starred ${done.size} ${if (done.size == 1) "song" else "songs"}. Lodestar is getting them ready")
+                changed()
+            } catch (e: ApiError) {
+                say(e.message ?: "Couldn't star those songs")
+            }
+        }
+    }
+
     // Hold OK on an album: star every song on it, or, when all are starred, unstar them.
     fun toggleAlbum(album: AlbumDetail) {
         val all = album.tracks.isNotEmpty() && album.tracks.all { it.id in _starred.value }

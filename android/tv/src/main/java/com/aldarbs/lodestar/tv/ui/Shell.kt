@@ -108,10 +108,14 @@ sealed interface Route {
     data class Artist(val id: String) : Route
     data object Player : Route
     data object FullScreen : Route
+    data class Recap(val stats: com.aldarbs.lodestar.data.Stats) : Route
 }
 
 // How pages open other pages.
-class Go(val album: (String) -> Unit, val artist: (String) -> Unit, val player: () -> Unit, val fullScreen: () -> Unit)
+class Go(
+    val album: (String) -> Unit, val artist: (String) -> Unit, val player: () -> Unit, val fullScreen: () -> Unit,
+    val recap: (com.aldarbs.lodestar.data.Stats) -> Unit,
+)
 
 // One page or layer in the back stack; `n` tells apart two visits to the same album.
 private class Entry(val n: Int, val route: Route)
@@ -128,6 +132,7 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
             artist = { push(Route.Artist(it)) },
             player = { if (stack.lastOrNull()?.route != Route.Player) push(Route.Player) },
             fullScreen = { push(Route.FullScreen) },
+            recap = { push(Route.Recap(it)) },
         )
     }
     // Something started from your phone (Play on): show the player.
@@ -146,7 +151,7 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
     }
     // The player and Full screen open in layers of their own over the page you came from, so
     // that page keeps its place and its focus: Back lands you on the song or album you picked.
-    val layers = stack.takeLastWhile { it.route == Route.Player || it.route == Route.FullScreen }
+    val layers = stack.takeLastWhile { it.route == Route.Player || it.route == Route.FullScreen || it.route is Route.Recap }
     val top = stack.getOrNull(stack.size - layers.size - 1)
     val pageKey = top?.let { "e${it.n}" } ?: "tab:${tab.name}"
     val memory = memories.getOrPut(pageKey) { FocusMemory() }
@@ -180,9 +185,14 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
     val close = { if (stack.isNotEmpty()) pop() }
     for (layer in layers) {
         Layer(graph, onBack = close) {
+            val route = layer.route
+            if (route is Route.Recap) {
+                Recap(route.stats) { close() }
+                return@Layer
+            }
             val ui by graph.player.ui.collectAsStateWithLifecycle()
             CoverTint(graph, ui.current?.cover) {
-                when (layer.route) {
+                when (route) {
                     Route.FullScreen -> FullScreen(graph) { close() }
                     else -> PlayerScreen(graph, go)
                 }

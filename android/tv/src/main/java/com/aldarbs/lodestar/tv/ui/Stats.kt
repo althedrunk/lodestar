@@ -1,4 +1,5 @@
-// Stats: how much you've listened, and to what, over the last 30 days, this year or all time.
+// Stats: how much you've listened, and to what, over the last 30 days, any year your history
+// covers, or all time. A year has its own review (Recap.kt), and milestones along the way.
 package com.aldarbs.lodestar.tv.ui
 
 import androidx.compose.foundation.background
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,7 +34,6 @@ import com.aldarbs.lodestar.ui.Ls
 import java.time.ZoneId
 import java.util.Locale
 
-private val PERIODS = listOf("30d" to "Last 30 days", "year" to "This year", "all" to "All time")
 
 @Composable
 fun StatsScreen(graph: TvGraph, go: Go) {
@@ -40,6 +41,11 @@ fun StatsScreen(graph: TvGraph, go: Go) {
     var period by rememberSaveable { mutableStateOf("30d") }
     val zone = remember { ZoneId.systemDefault().id }
     val stats = rememberLoad(period) { graph.api.stats(period, zone) }
+    // The years with listening, from the last answer, newest first (five at most, to fit).
+    var years by rememberSaveable { mutableStateOf(listOf(java.time.Year.now().value)) }
+    LaunchedEffect(stats.state) { (stats.state as? Load.Done)?.value?.years?.takeIf { it.isNotEmpty() }?.let { years = it } }
+    val thisYear = java.time.Year.now().value
+    val periods = listOf("30d" to "Last 30 days") + years.take(5).map { (if (it == thisYear) "year" else "$it") to "$it" } + ("all" to "All time")
     val first = remember { FocusRequester() }
     FocusFirst(first, Unit)
 
@@ -48,7 +54,7 @@ fun StatsScreen(graph: TvGraph, go: Go) {
             Row(Modifier.fillMaxWidth().padding(bottom = 22.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Stats", style = Headline.copy(fontSize = 34.sp, letterSpacing = (-1.2).sp), color = c.ink, modifier = Modifier.weight(1f))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    for ((id, label) in PERIODS) {
+                    for ((id, label) in periods) {
                         PillButton(label, if (id == "30d") Modifier.focusRequester(first) else Modifier, filled = id == period) { period = id }
                     }
                 }
@@ -77,6 +83,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.statsBody(s: Stats, g
             Figure("${s.facts.streak.days}", if (s.facts.streak.days == 1) "day best streak" else "days best streak", Modifier.weight(1f))
         }
     }
+    if (Regex("""\d{4}""").matches(s.period) && s.totals.listens >= 50) item(key = "recap") {
+        PillButton("Your ${s.period} in review", Modifier.padding(bottom = 32.dp), filled = true, icon = com.aldarbs.lodestar.ui.Icons.Play) { go.recap(s) }
+    }
     tileRow("Top artists", s.artists, key = { "a" + it.name }) { a ->
         Tile(a.picture, a.name, plays(a.listens), size = 132.dp, round = true) { a.id?.let(go.artist) }
     }
@@ -90,6 +99,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.statsBody(s: Stats, g
             number = "${i + 1}", title = t.title, sub = t.artist, length = plays(t.listens), starred = false,
             onLongClick = {},
         ) { t.albumId?.let(go.album) }
+    }
+    if (s.facts.milestones.isNotEmpty()) {
+        item(key = "marks") { RowTitle("Milestones", Modifier.padding(top = 28.dp)) }
+        items(s.facts.milestones, key = { "m" + it.kind + it.n + it.artist }) { m ->
+            val (head, body) = milestoneText(m)
+            // Focusable, so the remote can scroll down to them.
+            Row(Modifier.fillMaxWidth().tvPick(grow = 1.01f, onClick = {}).padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Text(head, style = BodyStrong.copy(fontSize = 18.sp), color = Ls.colors.ink, modifier = Modifier.width(320.dp))
+                Text(body, style = Body.copy(fontSize = 17.sp), color = Ls.colors.soft)
+            }
+        }
     }
 }
 

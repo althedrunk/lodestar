@@ -200,6 +200,15 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS listens_key ON listens(match_key, played_at);
   CREATE INDEX IF NOT EXISTS listens_import ON listens(history_import);
 
+  -- Songs from listening history matched to the catalogue, once, so Discover can offer them
+  -- to play and star. track_id is NULL when the catalogue had no such song.
+  CREATE TABLE IF NOT EXISTS history_songs (
+    match_key TEXT PRIMARY KEY,
+    track_id TEXT,
+    song TEXT,                        -- the catalogue song, as JSON (title, artist, album...)
+    looked_at INTEGER NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS history_imports (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     source TEXT NOT NULL,             -- spotify, lastfm, listenbrainz

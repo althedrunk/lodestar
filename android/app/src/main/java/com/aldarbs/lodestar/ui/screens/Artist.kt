@@ -2,6 +2,10 @@ package com.aldarbs.lodestar.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import com.aldarbs.lodestar.ui.rowLine
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -107,6 +111,10 @@ fun ArtistScreen(graph: Graph, go: Go, id: String) {
             }
         }
 
+        artist.history?.let { h ->
+            item(key = "you") { Spacer(Modifier.height(28.dp)); SectionTitle("You and ${artist.name}"); Spacer(Modifier.height(12.dp)); YouAnd(h) }
+        }
+
         if (albums.isNotEmpty()) {
             item { Spacer(Modifier.height(28.dp)); SectionTitle("Albums"); Spacer(Modifier.height(14.dp)) }
             items(albums.chunked(2), key = { "a" + it.first().id }) { row ->
@@ -145,6 +153,44 @@ private fun ReleaseRow(a: ArtistAlbum, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(a.title, style = Type.bodyStrong, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(if (a.type == "ep") "EP" else "Single", a.year?.toString()).joinToString(" · "), style = Type.small, color = c.muted)
+        }
+    }
+}
+
+// You and this artist, from your listening history: how much, since when, and milestones.
+@Composable
+private fun YouAnd(h: com.aldarbs.lodestar.data.ArtistHistory) {
+    val c = Ls.colors
+    val day = java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.UK)
+    fun on(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).format(day)
+    fun n(v: Int) = "%,d".format(java.util.Locale.UK, v)
+    fun ordinal(v: Int) = n(v) + if (v % 100 in 11..13) "th" else when (v % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
+    Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for ((value, label) in listOf(
+                n(h.listens) to if (h.listens == 1) "listen" else "listens",
+                (if (h.minutes >= 120) n(h.minutes / 60) else n(h.minutes)) to (if (h.minutes >= 120) "hours" else "minutes"),
+                java.time.Instant.ofEpochMilli(h.first.at).atZone(java.time.ZoneId.systemDefault()).year.toString() to "first played",
+            )) {
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(14.dp)).padding(14.dp),
+                ) {
+                    Text(value, style = Type.heading, color = c.ink)
+                    Text(label, style = Type.small, color = c.muted)
+                }
+            }
+        }
+        val lines = buildList {
+            add("First listen" to "“${h.first.title}”, on ${on(h.first.at)}")
+            if (h.top.listens > 1) add("Most played" to "“${h.top.title}”, ${n(h.top.listens)} times")
+            h.milestones.forEach { m -> add("${ordinal(m.n)} listen" to "“${m.title}”, on ${on(m.at)}") }
+            add("Last listen" to "“${h.last.title}”, on ${on(h.last.at)}")
+        }
+        for ((head, body) in lines) {
+            Column(Modifier.fillMaxWidth().rowLine(c.line, 0.dp, 0.dp).padding(vertical = 10.dp)) {
+                Text(head, style = Type.bodyStrong, color = c.ink)
+                Text(body, style = Type.small, color = c.muted)
+            }
         }
     }
 }

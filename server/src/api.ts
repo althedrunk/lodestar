@@ -14,6 +14,7 @@ import * as scrobbling from "./scrobble.ts";
 import { blockCopy, CopyError, listCopies, lookAgain, unblockCopy, useCopy } from "./copies.ts";
 import { adopt, confirmLookalike, ignoreImport, importsNeedingYou, listImports, rejectLookalike, removeImport, scanImports, uploadForAlbum, uploadLoose } from "./imports.ts";
 import { listLookalikes } from "./lookalikes.ts";
+import { artistHistory } from "./memories.ts";
 import * as deezer from "./catalog/deezer.ts";
 import { config } from "./config.ts";
 import * as connections from "./connections.ts";
@@ -255,13 +256,31 @@ app.post("/api/albums/:id/look-again", async (c) => {
   return c.json({ ok: true });
 });
 
-app.get("/api/artists/:id", async (c) => c.json(await deezer.artist(c.req.param("id"))));
+// With your listening history for them, when there is some: since when, how much, milestones.
+app.get("/api/artists/:id", async (c) => {
+  const artist = await deezer.artist(c.req.param("id"));
+  return c.json({ ...artist, history: artistHistory(artist.name) });
+});
 
 app.post("/api/tracks/:id/star", async (c) => {
   const track = await deezer.loadTrack(c.req.param("id"));
   star([track.id]);
   const album = get<AlbumRow>("SELECT * FROM albums WHERE id = ?", track.album_id);
   return c.json(trackView(track, album));
+});
+
+// Several songs at once (Discover's "Star all"), up to 100.
+app.post("/api/tracks/star", async (c) => {
+  const body = await c.req.json<{ ids?: unknown }>().catch(() => ({} as { ids?: unknown }));
+  const ids = Array.isArray(body.ids) ? [...new Set(body.ids.filter((x): x is string => typeof x === "string"))].slice(0, 100) : [];
+  if (!ids.length) return c.json({ error: "No songs to star" }, 400);
+  const starredIds: string[] = [];
+  for (const id of ids) {
+    try { starredIds.push((await deezer.loadTrack(id)).id); }
+    catch (e) { log.warn(`Couldn't star ${id}: ${message(e)}`); }
+  }
+  star(starredIds);
+  return c.json({ starred: starredIds });
 });
 
 app.post("/api/albums/:id/star", async (c) => {
@@ -585,7 +604,7 @@ app.post("/api/tracks/:id/flac-check/keep", (c) => {
 });
 
 // Discover: music picked from your stars and listening, in the sections you chose.
-app.get("/api/discover", async (c) => c.json(await discover()));
+app.get("/api/discover", async (c) => c.json(await discover(c.req.query("tz"))));
 
 // A song's 30-second preview, passed through so the browser only talks to Lodestar.
 app.get("/api/preview/:id", async (c) => {

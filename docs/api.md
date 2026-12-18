@@ -15,14 +15,15 @@ Sign-in: the first visit creates the only account (`POST /api/register`); sign-u
 | `GET /api/devices` | devices signed in that way: `{ devices: [{ id, name, createdAt, lastSeen }] }` |
 | `DELETE /api/devices/:id` | sign one of them out |
 | `GET /api/home` | the album to jump back into, the banner's spotlights (jump back in, a new release from your artists, this week in an earlier year, a favourite gone quiet), recent stars, most played |
-| `GET /api/discover` | Discover: new releases from your artists, songs picked for you, similar artists and the albums chart, in the sections and order saved in preferences (`discover`) |
+| `GET /api/discover?tz=` | Discover: new releases from your artists, songs picked for you, similar artists and the albums chart, in the sections and order saved in preferences (`discover`). With listening history imported, also `favourites` (most played songs not in your stars), `moment` (what you play at this time of the week, with a `title`; needs `tz`) and `forgotten` (loved, but not played for a year). Their items are songs with `because`, `listens`, `lastPlayed` and `starred` |
 | `GET /api/preview/:id` | a song's 30-second preview, passed through from Deezer |
 | `GET /api/app/latest` | the newest Android app: `{ versionCode, versionName, size, sha256, at, changes }`, where `changes` is what's new, newest version first (`[{ version, items }]`), or 404 |
 | `GET /api/app/apk` | that app's APK |
 | `GET /api/search?q=` | songs, albums and artists |
 | `GET /api/albums/:id` | an album with each song's star and state |
-| `GET /api/artists/:id` | top songs and albums |
+| `GET /api/artists/:id` | top songs and albums, and `history` (your listens, first and last listen, most played, milestones) or null |
 | `POST /api/tracks/:id/star` | star a song |
+| `POST /api/tracks/star` | star several songs: `{ ids }` (up to 100), replies `{ starred }` |
 | `POST /api/albums/:id/star` | star every song on an album |
 | `DELETE /api/tracks/:id/star` | unstar a song: `{ id, starred, removedAt }` |
 | `DELETE /api/albums/:id/star` | unstar a whole album: `{ id, starred, removedAt }` |
@@ -48,7 +49,7 @@ Sign-in: the first visit creates the only account (`POST /api/register`); sign-u
 | `POST /api/remote/players/:id` | send a TV a command: `{ action: "play", trackIds, startId?, shuffle?, positionMs? }`, `{ action: "preview", song }`, or `toggle`, `pause`, `resume`, `next`, `previous`, `seek` (`positionMs`) |
 | `POST /api/tracks/:id/flac-check/better` | look for a better copy of a flagged song; `.../keep` keeps the one it has |
 | `GET /api/activity` | albums being made ready, ones waiting to retry, how many imports need you, and a running log |
-| `GET /api/preferences` | server-wide choices; `PATCH` with `{ quality: "lossless" \| "hires" \| "compact", fallback: "next-best" \| "wait", discover: [{ id, on }] }` (Discover sections in order: new, picks, similar, charts) |
+| `GET /api/preferences` | server-wide choices; `PATCH` with `{ quality: "lossless" \| "hires" \| "compact", fallback: "next-best" \| "wait", discover: [{ id, on }] }` (Discover sections in order: new, picks, favourites, moment, forgotten, similar, charts) |
 | `PATCH /api/me` | change your name; `POST /api/me/password` changes your password |
 | `GET /api/scrobbling` | Last.fm and ListenBrainz connections (connect with `POST /api/scrobbling/listenbrainz` or `/lastfm/start`) |
 | `GET /api/art/:kind/:hash/:size` | album and artist artwork, passed through from Deezer so browsers only talk to Lodestar |
@@ -66,7 +67,7 @@ History brought in from other services counts for Stats only; it never stars any
 | `POST /api/history/lastfm` | `{ user, apiKey }`, either left out to use the scrobbling connection |
 | `POST /api/history/listenbrainz` | `{ user }` |
 | `DELETE /api/history/:id` | takes an import's listens back out |
-| `GET /api/stats?period=30d\|year\|2024\|all&tz=Europe/London` | everything on the Stats page |
+| `GET /api/stats?period=30d\|year\|2024\|all&tz=Europe/London` | everything on the Stats page, including `facts.milestones` (round numbers reached in the period) |
 
 ## Setup and connections
 

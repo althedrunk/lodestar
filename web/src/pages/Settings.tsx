@@ -342,6 +342,9 @@ function QualitySettings() {
 const DISCOVER_PARTS: Record<DiscoverSectionId, { title: string; detail: string }> = {
   new: { title: "New from your artists", detail: "Recent albums and singles from artists you star and play." },
   picks: { title: "Songs picked for you", detail: "A fresh mix each day from your favourite artists' circles." },
+  favourites: { title: "Loved elsewhere", detail: "Your most played songs from imported history that aren't in your stars yet." },
+  moment: { title: "Your time of the week", detail: "What you play most on weekday mornings, weekend nights and so on, for right now." },
+  forgotten: { title: "Forgotten favourites", detail: "Songs you played loads, but not for over a year." },
   similar: { title: "Artists like yours", detail: "Similar artists you haven't starred yet." },
   charts: { title: "What's big right now", detail: "The albums chart, for a look outside your usual taste." },
 };
