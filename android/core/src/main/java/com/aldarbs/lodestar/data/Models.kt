@@ -140,6 +140,15 @@ data class DiscoverLayoutItem(val id: String, val on: Boolean)
 @Serializable
 data class Preferences(val quality: String = "lossless", val fallback: String = "next-best", val discover: List<DiscoverLayoutItem> = emptyList())
 
+// What the "If there's no copy of that kind" choice means for the quality picked, in words
+// (the same wording as the website's Settings).
+fun fallbackDetail(quality: String, fallback: String): String = when {
+    fallback != "wait" -> "Lodestar takes the best copy it can find instead, even an MP3."
+    quality == "hires" -> "Hi-Res FLAC first, then CD quality FLAC. If there's neither, Lodestar takes nothing and looks again every 12 hours."
+    quality == "compact" -> "Only an MP3 will do. If there isn't one, Lodestar takes nothing and looks again every 12 hours."
+    else -> "Only FLAC will do. If there isn't one, Lodestar takes nothing and looks again every 12 hours."
+}
+
 @Serializable
 data class DiscoverSectionRaw(val id: String, val items: JsonArray = JsonArray(emptyList()))
 

@@ -39,6 +39,7 @@ import com.aldarbs.lodestar.data.ApiError
 import com.aldarbs.lodestar.data.Device
 import com.aldarbs.lodestar.data.Look
 import com.aldarbs.lodestar.data.Preferences
+import com.aldarbs.lodestar.data.fallbackDetail
 import com.aldarbs.lodestar.tv.BuildConfig
 import com.aldarbs.lodestar.tv.TvAuth
 import com.aldarbs.lodestar.tv.TvGraph
@@ -208,6 +209,25 @@ private fun QualitySection(graph: TvGraph) {
             }
         }
         Text(QUALITIES.firstOrNull { it.first == shown.quality }?.third ?: "", style = Body.copy(fontSize = 15.sp), color = Ls.colors.muted)
+        Label("If there's no copy of that kind")
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            for ((value, label) in listOf("next-best" to "Next best", "wait" to "Keep waiting")) {
+                Choice(label, shown.fallback == value) {
+                    if (shown.fallback == value) return@Choice
+                    val before = shown
+                    prefs = shown.copy(fallback = value)
+                    scope.launch {
+                        try {
+                            prefs = graph.api.setFallback(value)
+                        } catch (e: ApiError) {
+                            prefs = before
+                            graph.say(e.message ?: "Couldn't change that")
+                        }
+                    }
+                }
+            }
+        }
+        Text(fallbackDetail(shown.quality, shown.fallback), style = Body.copy(fontSize = 15.sp), color = Ls.colors.muted)
     }
 }
 

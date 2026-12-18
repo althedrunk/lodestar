@@ -126,8 +126,11 @@ class Api(private val http: OkHttpClient, private val store: Store, private val 
     suspend fun command(playerId: String, body: JsonObject) { call("/api/remote/players/${seg(playerId)}", "POST", body) }
 
     suspend fun preferences(): Preferences = get("/api/preferences")
-    suspend fun setQuality(quality: String): Preferences =
-        json.decodeFromString(call("/api/preferences", "PATCH", buildJsonObject { put("quality", quality) }))
+    suspend fun setQuality(quality: String): Preferences = setPreference("quality", quality)
+    // "next-best" or "wait": what to do when there's no copy of the kind asked for.
+    suspend fun setFallback(fallback: String): Preferences = setPreference("fallback", fallback)
+    private suspend fun setPreference(key: String, value: String): Preferences =
+        json.decodeFromString(call("/api/preferences", "PATCH", buildJsonObject { put(key, value) }))
 
     suspend fun latestApp(): AppRelease? = try {
         get<AppRelease>("/api/app/latest")

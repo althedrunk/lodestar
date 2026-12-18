@@ -42,6 +42,7 @@ import com.aldarbs.lodestar.Graph
 import com.aldarbs.lodestar.data.Look
 import com.aldarbs.lodestar.data.Place
 import com.aldarbs.lodestar.data.Preferences
+import com.aldarbs.lodestar.data.fallbackDetail
 import com.aldarbs.lodestar.ui.ACCENTS
 import com.aldarbs.lodestar.ui.AppUpdateCard
 import com.aldarbs.lodestar.ui.Ls
@@ -282,6 +283,25 @@ fun SettingsScreen(graph: Graph, activity: Activity) {
                             Text(q.detail, style = Type.small, color = c.muted)
                             Spacer(Modifier.height(4.dp))
                             Text(q.size, style = Type.small, color = c.faint)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+            Text("If there's no copy of that kind", style = Type.bodyStrong, color = c.ink, modifier = Modifier.padding(horizontal = 20.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(fallbackDetail(shown?.quality ?: "lossless", shown?.fallback ?: "next-best"), style = Type.small, color = c.muted, modifier = Modifier.padding(horizontal = 20.dp))
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((value, label) in listOf("next-best" to "Next best", "wait" to "Keep waiting")) {
+                    Choice(label, shown?.fallback == value, Modifier.weight(1f)) {
+                        val before = shown ?: return@Choice
+                        if (before.fallback == value) return@Choice
+                        prefs = before.copy(fallback = value)
+                        scope.launch {
+                            runCatching { graph.api.setFallback(value) }
+                                .onSuccess { prefs = it; graph.say("Saved") }
+                                .onFailure { prefs = before; graph.say("Couldn't save that. Try again in a moment.") }
                         }
                     }
                 }
