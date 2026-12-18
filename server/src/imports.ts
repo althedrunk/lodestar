@@ -16,7 +16,7 @@ import { ready } from "./connections.ts";
 import * as dysk from "./infinidysk.ts";
 import { log, message } from "./log.ts";
 import { norm } from "./sources/matching.ts";
-import { findLookalikes, lookalikeCount, lookalikesForGrab, settledLookalikes, type LookalikeRow } from "./lookalikes.ts";
+import { findLookalikes, lookalikeCount, lookalikesForGrab, rememberNo, settledLookalikes, type LookalikeRow } from "./lookalikes.ts";
 import { isAudio, matchFiles, readFileInfo, type AudioFile } from "./tags.ts";
 import { existsSync } from "node:fs";
 import { keepStarred, note, sanitize, tick } from "./worker.ts";
@@ -420,9 +420,10 @@ export async function confirmLookalike(id: number) {
   return { title: track.title, already: false };
 }
 
-// "No": the file goes, and the song is looked for again.
+// "No": the file goes and is never offered for this song again, and the song is looked for again.
 export async function rejectLookalike(id: number) {
   const row = lookalikeOrThrow(id);
+  rememberNo(row);
   await letLookalikeGo(row);
   const albumId = get<{ album_id: string }>("SELECT album_id FROM tracks WHERE id = ?", row.track_id)?.album_id;
   if (albumId) run("UPDATE album_search SET next_try_at = NULL, note = NULL WHERE album_id = ?", albumId);

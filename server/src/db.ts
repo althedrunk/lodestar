@@ -157,6 +157,15 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
 
+  -- Look-alikes you said no to: that file title is never offered for that song again, from
+  -- whichever release it turns up in.
+  CREATE TABLE IF NOT EXISTS lookalike_noes (
+    track_id TEXT NOT NULL,
+    title_key TEXT NOT NULL,          -- the file's title, lower case, letters and digits only
+    said_at INTEGER NOT NULL,
+    PRIMARY KEY (track_id, title_key)
+  );
+
   -- NZBs that reached Lodestar's InfiniDysk category without Lodestar choosing them: added
   -- in InfiniDysk itself, or uploaded without saying which album. Lodestar works out the album.
   CREATE TABLE IF NOT EXISTS imports (

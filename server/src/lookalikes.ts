@@ -3,7 +3,8 @@
 // Catalogues sometimes name a song differently from the release ("I'll Never Love" for "I'll
 // Never Love Again"), so its file can't be matched by name. When a release leaves a starred song
 // without a file and holds a file nobody claimed that runs the same length, that file is kept
-// rather than removed, and the Import page asks whether it's the song. Yes links it; no lets it go.
+// rather than removed, and the Import page asks whether it's the song. Yes links it; no lets it go,
+// and that file title is never offered for that song again.
 import { all, get, now, run, type TrackRow } from "./db.ts";
 import type { AudioFile } from "./tags.ts";
 
@@ -21,8 +22,9 @@ export function findLookalikes(files: AudioFile[], claimed: Iterable<AudioFile>,
   const pairs: Array<{ track: TrackRow; file: AudioFile; off: number }> = [];
   for (const track of missing) {
     if (!track.duration_s || pending(track.id)) continue;
+    const noes = saidNo(track.id);
     for (const file of files) {
-      if (used.has(file) || !file.durationS) continue;
+      if (used.has(file) || !file.durationS || noes.has(titleKey(fileTitle(file)))) continue;
       const off = Math.abs(file.durationS - track.duration_s);
       if (off <= SAME_LENGTH_S) pairs.push({ track, file, off });
     }
@@ -37,6 +39,16 @@ export function findLookalikes(files: AudioFile[], claimed: Iterable<AudioFile>,
     out.push(p);
   }
   return out;
+}
+
+// Titles compared loosely: "To The End Of The Earth", "to the end of the earth" and
+// "To.The.End.Of.The.Earth" are the same file wherever it turns up.
+const titleKey = (title: string) => title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+const saidNo = (trackId: string) =>
+  new Set(all<{ title_key: string }>("SELECT title_key FROM lookalike_noes WHERE track_id = ?", trackId).map((r) => r.title_key));
+export function rememberNo(row: { track_id: string; title: string }) {
+  const key = titleKey(row.title);
+  if (key) run("INSERT OR IGNORE INTO lookalike_noes (track_id, title_key, said_at) VALUES (?, ?, ?)", row.track_id, key, now());
 }
 
 const pending = (trackId: string) => !!get("SELECT 1 FROM lookalikes WHERE track_id = ?", trackId);
