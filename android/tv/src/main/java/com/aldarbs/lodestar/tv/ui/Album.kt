@@ -111,12 +111,12 @@ private fun playOrPreview(graph: TvGraph, go: Go, t: Track, ready: List<Track>, 
 @Composable
 fun SongRow(
     number: String, title: String, sub: String?, length: String, starred: Boolean, note: String? = null,
-    modifier: Modifier = Modifier, onLongClick: () -> Unit, onClick: () -> Unit,
+    modifier: Modifier = Modifier, cover: String? = null, showCover: Boolean = false, onLongClick: () -> Unit, onClick: () -> Unit,
 ) {
     val c = Ls.colors
     val (source, focused) = rememberFocus()
     Row(
-        modifier.fillMaxWidth().height(if (sub != null) 62.dp else 52.dp)
+        modifier.fillMaxWidth().height(if (showCover) 68.dp else if (sub != null) 62.dp else 52.dp)
             .tvPick(RoundedCornerShape(14.dp), grow = 1.02f, onLongClick = onLongClick, source = source, onClick = onClick)
             .clip(RoundedCornerShape(14.dp)).background(if (focused) c.raised else c.bg)
             .padding(horizontal = 18.dp),
@@ -124,6 +124,7 @@ fun SongRow(
         horizontalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         if (number.isNotEmpty()) Text(number, style = Body.copy(fontSize = 15.sp), color = c.muted, modifier = Modifier.width(26.dp))
+        if (showCover) Cover(cover, 48.dp, RoundedCornerShape(8.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = BodyStrong.copy(fontSize = 17.sp), color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (sub != null) Text(sub, style = Body.copy(fontSize = 14.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)

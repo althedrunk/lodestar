@@ -1,5 +1,5 @@
 // Settings: everything from the phone's settings that makes sense on a TV (accent, visualiser, even
-// volume, quality), plus the TV's own: updates and test builds, your signed-in devices, and
+// volume, quality), how Your stars is laid out, plus the TV's own: updates and test builds, your signed-in devices, and
 // signing this TV out. One long page; the remote scrolls it.
 package com.aldarbs.lodestar.tv.ui
 
@@ -72,6 +72,7 @@ fun SettingsScreen(graph: TvGraph, activity: ComponentActivity) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(20.dp)) {
         item { Text("Settings", style = Headline.copy(fontSize = 34.sp, letterSpacing = (-1.2).sp), color = c.ink) }
         item { LookSection(graph, first) }
+        item { BrowsingSection(graph) }
         item { SoundSection(graph) }
         item { QualitySection(graph) }
         item { UpdatesSection(graph, activity) }
@@ -129,6 +130,22 @@ private fun LookSection(graph: TvGraph, first: FocusRequester) {
         Text(
             (VISUALISERS.firstOrNull { it.first == style }?.third ?: "") + " In Full screen, press left and right to switch.",
             style = Body.copy(fontSize = 15.sp), color = c.muted,
+        )
+    }
+}
+
+@Composable
+private fun BrowsingSection(graph: TvGraph) {
+    val view by graph.starsView.collectAsStateWithLifecycle()
+    Section("Browsing") {
+        Label("Your stars shows")
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Choice("Songs", view == "songs") { graph.setStarsView("songs") }
+            Choice("Albums", view == "albums") { graph.setStarsView("albums") }
+        }
+        Text(
+            if (view == "songs") "Every song you've starred, newest first." else "Your starred songs grouped into their albums, newest first.",
+            style = Body.copy(fontSize = 15.sp), color = Ls.colors.muted,
         )
     }
 }

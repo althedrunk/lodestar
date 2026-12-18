@@ -62,6 +62,14 @@ class TvGraph(private val app: Application) {
     private val prefs = app.getSharedPreferences("tv", android.content.Context.MODE_PRIVATE)
     val deviceId: String? get() = prefs.getString("deviceId", null)
 
+    // Whether Your stars lists songs (the default) or albums.
+    private val _starsView = MutableStateFlow(prefs.getString("starsView", "songs")!!)
+    val starsView: StateFlow<String> = _starsView.asStateFlow()
+    fun setStarsView(view: String) {
+        prefs.edit().putString("starsView", view).apply()
+        _starsView.value = view
+    }
+
     // Your stars, kept here so every screen shows the same and updates when you star something.
     private val _library = MutableStateFlow<List<Track>?>(null)
     val library: StateFlow<List<Track>?> = _library.asStateFlow()

@@ -1,7 +1,7 @@
 // The signed-in app: a rail down the left (Home, Search, Discover, Your stars, Stats, and
 // Settings at the foot) and the page beside it. Album and artist pages open on top of the
-// page you came from; Back closes them, then returns to Home. The player and full screen
-// take the whole screen.
+// page you came from; Back closes them, then returns to Home. The player and Full screen
+// open over everything.
 package com.aldarbs.lodestar.tv.ui
 
 import androidx.activity.ComponentActivity
@@ -23,6 +23,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -98,25 +104,48 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
     BackHandler(enabled = stack.isNotEmpty() || tab != Tab.Home) {
         if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) else tab = Tab.Home
     }
-    when (val top = stack.lastOrNull()) {
-        Route.Player -> PlayerScreen(graph, go)
-        Route.FullScreen -> FullScreen(graph) { stack.removeAt(stack.lastIndex) }
-        else -> Row(Modifier.fillMaxSize()) {
-            Rail(graph, tab, onTab = { stack.clear(); tab = it }, openPlayer = go.player)
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                when (top) {
-                    is Route.Album -> AlbumScreen(graph, go, top.id)
-                    is Route.Artist -> ArtistScreen(graph, go, top.id)
-                    else -> when (tab) {
-                        Tab.Home -> HomeScreen(graph, go)
-                        Tab.Search -> SearchScreen(graph, go)
-                        Tab.Discover -> DiscoverScreen(graph, go)
-                        Tab.Stars -> StarsScreen(graph, go)
-                        Tab.Stats -> StatsScreen(graph, go)
-                        Tab.Settings -> SettingsScreen(graph, activity)
-                    }
+    // The player and Full screen open in layers of their own over the page you came from, so
+    // that page keeps its place and its focus: Back lands you on the song or album you picked.
+    val layers = stack.takeLastWhile { it == Route.Player || it == Route.FullScreen }
+    val top = stack.getOrNull(stack.size - layers.size - 1)
+    Row(Modifier.fillMaxSize()) {
+        Rail(graph, tab, onTab = { stack.clear(); tab = it }, openPlayer = go.player)
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            when (top) {
+                is Route.Album -> key(top) { AlbumScreen(graph, go, top.id) }
+                is Route.Artist -> key(top) { ArtistScreen(graph, go, top.id) }
+                else -> when (tab) {
+                    Tab.Home -> HomeScreen(graph, go)
+                    Tab.Search -> SearchScreen(graph, go)
+                    Tab.Discover -> DiscoverScreen(graph, go)
+                    Tab.Stars -> StarsScreen(graph, go)
+                    Tab.Stats -> StatsScreen(graph, go)
+                    Tab.Settings -> SettingsScreen(graph, activity)
                 }
             }
+        }
+    }
+    val close = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+    for (layer in layers) {
+        Layer(graph, onBack = close) {
+            when (layer) {
+                Route.FullScreen -> FullScreen(graph) { close() }
+                else -> PlayerScreen(graph, go)
+            }
+        }
+    }
+}
+
+// A full-screen layer in a window of its own. Focus stays inside it, and the page underneath
+// keeps whatever was focused for when the layer closes.
+@Composable
+private fun Layer(graph: TvGraph, onBack: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { window?.setDimAmount(0f) }
+        Box(Modifier.fillMaxSize().background(Ls.colors.bg)) {
+            content()
+            Note(graph, Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp))
         }
     }
 }
