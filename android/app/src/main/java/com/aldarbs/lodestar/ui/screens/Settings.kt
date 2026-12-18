@@ -330,6 +330,24 @@ fun SettingsScreen(graph: Graph, activity: Activity) {
                         }
                 },
             )
+            Spacer(Modifier.height(12.dp))
+            Card {
+                val tests by graph.updater.testBuilds.collectAsStateWithLifecycle()
+                Text("Test builds", style = Type.bodyStrong, color = c.ink, modifier = Modifier.padding(horizontal = 20.dp))
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (tests) "Lodestar also offers test builds from GitHub, to try new things before a proper release. They can be rough around the edges."
+                    else "Only proper releases are offered.",
+                    style = Type.small, color = c.muted, modifier = Modifier.padding(horizontal = 20.dp),
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for ((value, label) in listOf(true to "On", false to "Off")) {
+                        Choice(label, tests == value, Modifier.weight(1f)) { if (tests != value) graph.updater.setTestBuilds(value) }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
         }
     }
 }
