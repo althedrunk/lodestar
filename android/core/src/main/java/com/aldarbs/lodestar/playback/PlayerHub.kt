@@ -3,6 +3,12 @@
 // headphones and Bluetooth controls. 30-second previews of songs you don't have play here too,
 // so they show in the bar; when one ends, the bar goes back to your song where you left it.
 // Even volume turns each song down by the amount the server measured, so they all match.
+// Keep going: when the last song you queued starts, more of your songs like the last few are
+// added after it (the server picks them, server/src/radio.ts). Songs already run into each other
+// with no gap; crossfade, when it's on, fades each song out over the start of the next instead.
+// That takes a second player for the song that's ending (the tail): it picks up the end of the
+// song while the main player moves on to the next, and the two are faded across. Songs that
+// follow each other on an album aren't crossfaded, so albums that flow straight on still do.
 package com.aldarbs.lodestar.playback
 
 import android.content.ComponentName
@@ -27,8 +33,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.aldarbs.lodestar.data.Api
-import com.aldarbs.lodestar.data.Downloads
-import com.aldarbs.lodestar.data.OfflineCovers
 import com.aldarbs.lodestar.data.PlayLog
 import com.aldarbs.lodestar.data.SignedOut
 import com.aldarbs.lodestar.data.LooseSong
@@ -59,15 +63,22 @@ data class PlayerUi(
     val visible get() = current != null
 }
 
+// localSong: a song kept on this device (a file: address), if there is one.
+// localCover: a cover kept on this device for a cover address, if there is one.
+// service: the app's PlaybackService, which the player binds to so it keeps playing.
 class PlayerHub(
     private val context: Context,
     private val api: Api,
-    http: OkHttpClient,
-    private val downloads: Downloads,
+    private val http: OkHttpClient,
+    private val localSong: (String) -> String?,
+    private val localCover: (String?) -> java.io.File?,
+    private val service: Class<*>,
     private val plays: PlayLog,
     private val evenVolume: StateFlow<Boolean>,
     private val scope: CoroutineScope,
     private val say: (String) -> Unit,
+    private val keepGoing: StateFlow<Boolean> = MutableStateFlow(false),
+    private val crossfade: StateFlow<Int> = MutableStateFlow(0),
 ) {
     // What the visualiser reads: levels taken from the decoded audio (see AudioLevels).
     val levels = AudioLevels()
@@ -121,10 +132,21 @@ class PlayerHub(
                 startedAt = System.currentTimeMillis() / 1000
                 reported = false
                 announced = false
+                mediaItem?.mediaId?.let { id -> lately = (lately.filter { it != id } + id).takeLast(10) }
+                topUp()
+            }
+
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                // You moved the song yourself mid-fade: drop the fade and play on as normal.
+                if (reason == Player.DISCONTINUITY_REASON_SEEK && !ownSeek) endFade()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) startTicker() else ticker?.cancel()
+                if (isPlaying) { startTicker(); watchEnd() } else {
+                    ticker?.cancel()
+                    // Paused (not just catching up on the next song mid-fade): stop the fade too.
+                    if (!exo.playWhenReady) { fadeWatch?.cancel(); endFade() }
+                }
                 val track = currentSong()
                 if (isPlaying && track != null && previewTrack == null && !announced) {
                     announced = true
@@ -134,6 +156,8 @@ class PlayerHub(
 
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED && previewTrack != null) endPreview(resume = false)
+                // Ran out before more could be found (no signal then, say): try again now.
+                else if (state == Player.STATE_ENDED) topUp(resume = true)
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -154,16 +178,147 @@ class PlayerHub(
     // only turns down, never up, so nothing can distort. Songs without a level (previews, older
     // downloads) use the middle of what's queued.
     private fun applyLevel() {
-        val gain = if (!evenVolume.value) 0.0 else ((previewTrack ?: currentSong())?.gain ?: typicalGain() ?: 0.0)
-        exo.volume = Math.pow(10.0, gain / 20).coerceAtMost(1.0).toFloat()
+        if (!fading) exo.volume = levelFor(previewTrack ?: currentSong())
+    }
+
+    private fun levelFor(track: Track?): Float {
+        val gain = if (!evenVolume.value) 0.0 else (track?.gain ?: typicalGain() ?: 0.0)
+        return Math.pow(10.0, gain / 20).coerceAtMost(1.0).toFloat()
+    }
+
+    // ---- Keep going
+
+    // The songs played lately, oldest first, to pick more like them.
+    private var lately: List<String> = emptyList()
+    private var toppingUp = false
+
+    // When the song that's starting is the last one queued, find more to follow it.
+    private fun topUp(resume: Boolean = false) {
+        if (!keepGoing.value || toppingUp || previewTrack != null || redirect != null) return
+        if (exo.mediaItemCount == 0 || exo.repeatMode != Player.REPEAT_MODE_OFF || exo.hasNextMediaItem()) return
+        toppingUp = true
+        scope.launch {
+            try {
+                val more = runCatching { api.radio(lately.reversed(), queue.map { it.id }) }.getOrDefault(emptyList()).filter { it.ready }
+                if (more.isEmpty() || previewTrack != null || exo.mediaItemCount == 0) return@launch
+                exo.addMediaItems(itemsFor(more))
+                if (resume && exo.playbackState == Player.STATE_ENDED && exo.hasNextMediaItem()) {
+                    exo.seekToNextMediaItem()
+                    exo.play()
+                }
+                publish()
+            } finally {
+                toppingUp = false
+            }
+        }
+    }
+
+    // ---- Crossfade
+
+    // The second player, made the first time a fade needs it, playing the end of the song that's going.
+    private var tail: ExoPlayer? = null
+    private var tailFor: String? = null
+    private var fading = false
+    private var ownSeek = false
+    private var fadeWatch: Job? = null
+    private var fadeRamp: Job? = null
+
+    private fun tailPlayer(): ExoPlayer = tail ?: ExoPlayer.Builder(context)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, OkHttpDataSource.Factory(http))))
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
+        .setWakeMode(C.WAKE_MODE_NETWORK)
+        .build().also { tail = it }
+
+    // Songs that follow on from each other on an album run straight on, with no fade.
+    private fun flowsOn(a: Track?, b: Track?): Boolean =
+        a != null && b != null && a.albumId.isNotEmpty() && a.albumId == b.albumId &&
+            ((b.disc == a.disc && b.number == a.number + 1) || (b.disc == a.disc + 1 && b.number == 1))
+
+    private fun nextSong(): Track? {
+        val timeline = exo.currentTimeline
+        if (timeline.isEmpty) return null
+        val index = timeline.getNextWindowIndex(exo.currentMediaItemIndex, exo.repeatMode, exo.shuffleModeEnabled)
+        return if (index == C.INDEX_UNSET) null else byId[exo.getMediaItemAt(index).mediaId]
+    }
+
+    // While playing, watches for the end of the song to start the fade in time.
+    private fun watchEnd() {
+        fadeWatch?.cancel()
+        fadeWatch = scope.launch {
+            while (isActive) {
+                val fadeMs = crossfade.value * 1000L
+                val duration = exo.duration
+                if (fadeMs <= 0 || duration == C.TIME_UNSET || fading) { delay(1_000); continue }
+                val left = duration - exo.currentPosition
+                val current = currentSong()
+                val id = exo.currentMediaItem?.mediaId
+                val worthIt = previewTrack == null && exo.repeatMode != Player.REPEAT_MODE_ONE && exo.hasNextMediaItem() &&
+                    duration > fadeMs * 3 && !flowsOn(current, nextSong())
+                when {
+                    !worthIt || id == null -> delay(1_000)
+                    left > fadeMs + 8_000 -> delay((left - fadeMs - 7_000).coerceAtMost(2_000))
+                    tailFor != id && left > fadeMs + 500 -> {
+                        // Get the end of this song ready on the tail, paused where the fade starts.
+                        val t = tailPlayer()
+                        t.setMediaItem(exo.currentMediaItem!!)
+                        t.seekTo(duration - fadeMs)
+                        t.volume = levelFor(current)
+                        t.playWhenReady = false
+                        t.prepare()
+                        tailFor = id
+                        delay(100)
+                    }
+                    left <= fadeMs && tailFor == id -> {
+                        val t = tail
+                        if (t != null && t.playbackState == Player.STATE_READY) startFade(t, current, fadeMs) else tailFor = "$id:skip"
+                        delay(100)
+                    }
+                    else -> delay(100)
+                }
+            }
+        }
+    }
+
+    private fun startFade(t: ExoPlayer, going: Track?, fadeMs: Long) {
+        val outLevel = levelFor(going)
+        fading = true
+        t.play()
+        exo.volume = 0f
+        ownSeek = true
+        try { exo.seekToNextMediaItem() } finally { ownSeek = false }
+        val inLevel = levelFor(currentSong())
+        fadeRamp?.cancel()
+        fadeRamp = scope.launch {
+            val start = android.os.SystemClock.elapsedRealtime()
+            while (isActive) {
+                val f = ((android.os.SystemClock.elapsedRealtime() - start).toFloat() / fadeMs).coerceIn(0f, 1f)
+                // Equal power, so the middle of the fade doesn't dip.
+                t.volume = outLevel * Math.cos(f * Math.PI / 2).toFloat()
+                exo.volume = inLevel * Math.sin(f * Math.PI / 2).toFloat()
+                if (f >= 1f) break
+                delay(40)
+            }
+            endFade()
+        }
+    }
+
+    private fun endFade() {
+        fadeRamp?.cancel()
+        fadeRamp = null
+        tail?.let { it.stop(); it.clearMediaItems() }
+        tailFor = null
+        if (fading) {
+            fading = false
+            applyLevel()
+        }
     }
 
     private fun typicalGain(): Double? = queue.mapNotNull { it.gain }.sorted().let { if (it.isEmpty()) null else it[it.size / 2] }
 
     // Binds to PlaybackService so it runs (and can keep playing in the background).
-    private fun connect() {
+    fun connect() {
         if (controller != null) return
-        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        val token = SessionToken(context, ComponentName(context, service))
         controller = MediaController.Builder(context, token).buildAsync()
     }
 
@@ -177,7 +332,7 @@ class PlayerHub(
                 .setTitle(track.title)
                 .setArtist(track.artist)
                 .setAlbumTitle(track.album)
-                .setArtworkUri(OfflineCovers.find(track.cover)?.let(Uri::fromFile) ?: coverUrl(track.cover, 500)?.let(Uri::parse))
+                .setArtworkUri(localCover(track.cover)?.let(Uri::fromFile) ?: coverUrl(track.cover, 500)?.let(Uri::parse))
                 .setIsPlayable(true)
                 .setIsBrowsable(false)
                 .build(),
@@ -185,7 +340,7 @@ class PlayerHub(
         .build()
 
     private fun songItems(tracks: List<Track>) = tracks.map { t ->
-        item(t, downloads.playable(t.id) ?: api.streamUrl(t.id))
+        item(t, localSong(t.id) ?: api.streamUrl(t.id))
     }
 
     // Android Auto (and other controllers) choose songs through the media session, which sets
@@ -206,13 +361,22 @@ class PlayerHub(
         return songItems(tracks)
     }
 
+    // Play on: while set, playing something sends it elsewhere (a TV) instead of playing here.
+    interface Redirect {
+        fun play(tracks: List<Track>, startId: String?, shuffle: Boolean?)
+        fun preview(song: LooseSong)
+    }
+    var redirect: Redirect? = null
+
     fun playTracks(tracks: List<Track>, startId: String? = null, shuffle: Boolean? = null) {
+        redirect?.let { it.play(tracks.filter { t -> t.ready }, startId, shuffle); return }
         val playable = tracks.filter { it.ready }
         if (playable.isEmpty()) {
             say("None of these songs are ready to play yet")
             return
         }
         connect()
+        endFade()
         previewTrack = null
         held = null
         queue = playable
@@ -231,11 +395,13 @@ class PlayerHub(
     }
 
     fun playPreview(song: LooseSong) {
+        redirect?.let { it.preview(song); return }
         if (previewTrack?.id == song.id) {
             toggle()
             return
         }
         connect()
+        endFade()
         if (previewTrack == null) {
             held = if (queue.isNotEmpty()) Held(exo.currentMediaItemIndex, exo.currentPosition, exo.repeatMode, exo.shuffleModeEnabled) else null
         }
@@ -308,6 +474,15 @@ class PlayerHub(
         exo.play()
     }
 
+    // Takes a song out of what's coming up (never the one playing).
+    fun remove(trackId: String) {
+        if (previewTrack != null) return
+        val index = (0 until exo.mediaItemCount).firstOrNull { exo.getMediaItemAt(it).mediaId == trackId } ?: return
+        if (index == exo.currentMediaItemIndex) return
+        exo.removeMediaItem(index)
+        publish()
+    }
+
     fun toggleShuffle() {
         if (previewTrack != null) return
         exo.shuffleModeEnabled = !exo.shuffleModeEnabled
@@ -324,6 +499,7 @@ class PlayerHub(
 
     // Signing out stops the music and forgets the queue.
     fun clear() {
+        endFade()
         previewTrack = null
         held = null
         queue = emptyList()

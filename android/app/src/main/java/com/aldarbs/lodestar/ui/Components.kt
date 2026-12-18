@@ -60,11 +60,6 @@ import androidx.compose.foundation.layout.offset
 
 import com.aldarbs.lodestar.data.Track
 
-// Deezer covers come in any size: ask for the one we need.
-fun coverUrl(url: String?, size: Int): String? {
-    if (url.isNullOrBlank()) return null
-    return url.replace(Regex("/\\d+x\\d+-"), "/${size}x$size-")
-}
 
 fun duration(seconds: Int?): String {
     if (seconds == null) return ""

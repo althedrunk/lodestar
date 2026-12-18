@@ -149,9 +149,12 @@ async function startGrab(albumId: string): Promise<void> {
      WHERE t.album_id = ? AND s.removed_at IS NULL`, albumId,
   )?.at ?? 0;
   const grabs = all<GrabRow>("SELECT * FROM grabs WHERE album_id = ? ORDER BY id DESC", albumId);
-  const usedUp = new Set(grabs
-    .filter((g) => (g.status === "failed" && now() - g.updated_at < 7 * 24 * 3600 * 1000) || (g.status === "done" && g.updated_at >= newestStar))
-    .map((g) => g.guid));
+  const usedUpGrabs = grabs
+    .filter((g) => (g.status === "failed" && now() - g.updated_at < 7 * 24 * 3600 * 1000) || (g.status === "done" && g.updated_at >= newestStar));
+  const usedUp = new Set(usedUpGrabs.map((g) => g.guid));
+  // The same release posted on another indexer holds the same files. (A failed download
+  // may just be that indexer's copy, so only releases that came through count.)
+  const usedUpNames = new Set(usedUpGrabs.filter((g) => g.status === "done").map((g) => g.release.toLowerCase()));
   const blocked = new Set(all<{ guid: string }>("SELECT guid FROM blocklist").map((r) => r.guid));
   const choice = qualityChoice();
   // Only songs wanting a better copy (the FLAC check flagged them): only real FLACs will do,
@@ -183,7 +186,7 @@ async function startGrab(albumId: string): Promise<void> {
   const flagged = grabs.filter((g) => flaggedGrabs.has(g.id));
   const flaggedGuids = new Set(flagged.map((g) => g.guid));
   const flaggedNames = new Set(flagged.map((g) => g.release.toLowerCase()));
-  const untried = (c: Candidate) => !usedUp.has(c.guid) && !blocked.has(c.guid) && !flaggedGuids.has(c.guid) && !flaggedNames.has(c.release.toLowerCase());
+  const untried = (c: Candidate) => !usedUp.has(c.guid) && !usedUpNames.has(c.release.toLowerCase()) && !blocked.has(c.guid) && !flaggedGuids.has(c.guid) && !flaggedNames.has(c.release.toLowerCase());
   const wantedKind: QualityChoice = onlyBetter ? "lossless" : choice;
   let fromSearch = false;
   if (!next) {

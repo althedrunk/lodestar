@@ -6,6 +6,18 @@ These words appear in the app's update card, once after updating, and on the Git
 so write them for the person using the app. A version tag won't build without its section.
 -->
 
+## 0.6.0
+
+- Lodestar now has an app for Android TV. Sign in by scanning a code with your phone, then browse, search, star songs, see your stats and put on a full screen visualiser.
+- Play on: send what you're playing to your TV and use your phone as its remote, with the TV's whole player on your phone: seek, shuffle, repeat, volume, lyrics and what's up next. The TV also shows on your lock screen, and your phone's volume buttons turn the TV up and down.
+- Lyrics in the player, time-synced where they're available.
+- Stats on your phone, with your year in review. Tap the chart button on Home.
+- If you've imported your listening history from Spotify or elsewhere, Discover has new rows for your favourites from elsewhere, songs you've not played in a while and what you play at this time of the week. Artist pages show your history with them too.
+- Keep the music going: when what you're playing runs out, more of your songs like it play next. You can turn it off in Settings, under Sound.
+- Crossfade, also in Settings under Sound. It's off unless you turn it on, and songs that follow on from each other on an album still run straight on.
+- In Settings you can now choose what happens when the quality you asked for can't be found: take the next best copy, or keep waiting for it.
+- Test builds: turn on Settings, App, Test builds to try new things before they're released.
+
 ## 0.5.0
 
 - You can now search your stars. Type in the box at the top of Your stars to find a song, album or artist.

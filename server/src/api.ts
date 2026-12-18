@@ -7,17 +7,22 @@ import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
 import {
   actingUser, changePassword, checkNewAccount, checkSignIn, clientAddress, createFirstAccount, endOtherSessions, endSession,
-  noteFailure, publicUser, sessionUser, signedIn, signInLocked, startSession, userCount,
+  endDevice, listDevices, noteFailure, publicUser, SESSION_COOKIE, SESSION_MAX_AGE_DAYS, sessionUser, signedIn, signInLocked,
+  startDeviceSession, startSession, userCount,
 } from "./auth.ts";
 import * as scrobbling from "./scrobble.ts";
 import { blockCopy, CopyError, listCopies, lookAgain, unblockCopy, useCopy } from "./copies.ts";
 import { adopt, confirmLookalike, ignoreImport, importsNeedingYou, listImports, rejectLookalike, removeImport, scanImports, uploadForAlbum, uploadLoose } from "./imports.ts";
 import { listLookalikes } from "./lookalikes.ts";
+import { artistHistory } from "./memories.ts";
 import * as deezer from "./catalog/deezer.ts";
 import { config } from "./config.ts";
 import * as connections from "./connections.ts";
 import { HistoryError, historyTotals, importLastfm, importListenBrainz, importSpotify, listHistoryImports, recordOwnPlay, removeHistoryImport } from "./history.ts";
 import { stats } from "./stats.ts";
+import { lyricsFor } from "./lyrics.ts";
+import * as remote from "./remote.ts";
+import { radio } from "./radio.ts";
 import { spotlights } from "./spotlight.ts";
 import { notePlaying, playGain, typicalGain } from "./level.ts";
 import { discover, layout as discoverLayout, saveLayout as saveDiscoverLayout } from "./discover.ts";
@@ -161,6 +166,32 @@ app.delete("/api/session", (c) => {
   return c.json({ ok: true });
 });
 
+// ---- Devices signed in from the phone (a TV scans a code; the phone approves it here).
+// Only a signed-in person can add one, not the scripts token, since the device acts as them.
+app.post("/api/devices", async (c) => {
+  const user = sessionUser(c);
+  if (!user) return c.json({ error: "Sign in on this device first" }, 403);
+  const body = await c.req.json<{ name?: unknown }>().catch(() => ({}) as { name?: unknown });
+  const name = String(body.name ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
+  if (!name) return c.json({ error: "Give the device a name" }, 400);
+  const session = startDeviceSession(user.id, name);
+  log.info(`${user.username} signed in ${name}`);
+  return c.json({ cookie: SESSION_COOKIE, session, maxAgeDays: SESSION_MAX_AGE_DAYS, user: publicUser(user) });
+});
+
+app.get("/api/devices", (c) => {
+  const user = sessionUser(c);
+  if (!user) return c.json({ devices: [] });
+  return c.json({ devices: listDevices(user.id) });
+});
+
+app.delete("/api/devices/:id", (c) => {
+  const user = sessionUser(c);
+  if (!user) return c.json({ error: "Sign in on this device first" }, 403);
+  if (!endDevice(user.id, c.req.param("id"))) return c.json({ error: "That device isn't signed in" }, 404);
+  return c.json({ ok: true });
+});
+
 app.get("/api/search", async (c) => {
   const q = c.req.query("q")?.trim();
   if (!q) return c.json({ tracks: [], albums: [], artists: [] });
@@ -226,13 +257,31 @@ app.post("/api/albums/:id/look-again", async (c) => {
   return c.json({ ok: true });
 });
 
-app.get("/api/artists/:id", async (c) => c.json(await deezer.artist(c.req.param("id"))));
+// With your listening history for them, when there is some: since when, how much, milestones.
+app.get("/api/artists/:id", async (c) => {
+  const artist = await deezer.artist(c.req.param("id"));
+  return c.json({ ...artist, history: artistHistory(artist.name) });
+});
 
 app.post("/api/tracks/:id/star", async (c) => {
   const track = await deezer.loadTrack(c.req.param("id"));
   star([track.id]);
   const album = get<AlbumRow>("SELECT * FROM albums WHERE id = ?", track.album_id);
   return c.json(trackView(track, album));
+});
+
+// Several songs at once (Discover's "Star all"), up to 100.
+app.post("/api/tracks/star", async (c) => {
+  const body = await c.req.json<{ ids?: unknown }>().catch(() => ({} as { ids?: unknown }));
+  const ids = Array.isArray(body.ids) ? [...new Set(body.ids.filter((x): x is string => typeof x === "string"))].slice(0, 100) : [];
+  if (!ids.length) return c.json({ error: "No songs to star" }, 400);
+  const starredIds: string[] = [];
+  for (const id of ids) {
+    try { starredIds.push((await deezer.loadTrack(id)).id); }
+    catch (e) { log.warn(`Couldn't star ${id}: ${message(e)}`); }
+  }
+  star(starredIds);
+  return c.json({ starred: starredIds });
 });
 
 app.post("/api/albums/:id/star", async (c) => {
@@ -509,6 +558,53 @@ app.patch("/api/flac-check", async (c) => {
 });
 app.post("/api/flac-check/scan", (c) => { startScan(); return c.json(flacSummary()); });
 app.delete("/api/flac-check/scan", (c) => { stopScan(); return c.json(flacSummary()); });
+// Keep the music going: more of your songs like the ones just played (see radio.ts).
+// seeds and not are comma-separated song ids.
+app.get("/api/radio", async (c) => {
+  const ids = (name: string) => (c.req.query(name) ?? "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 500);
+  const found = await radio(ids("seeds").slice(0, 10), ids("not"), Math.min(50, Number(c.req.query("count")) || 20));
+  const albums = new Map<string, AlbumRow | undefined>();
+  const tracks = found.map((id) => get<TrackRow>("SELECT * FROM tracks WHERE id = ?", id)).filter((t): t is TrackRow => Boolean(t)).map((t) => {
+    if (!albums.has(t.album_id)) albums.set(t.album_id, get<AlbumRow>("SELECT * FROM albums WHERE id = ?", t.album_id));
+    return trackView(t, albums.get(t.album_id));
+  });
+  return c.json({ tracks });
+});
+
+// Play on: TVs listen here for commands from your phone (see remote.ts).
+app.get("/api/remote/listen", (c) => remote.listen(c));
+app.get("/api/remote/watch", (c) => remote.watch(c));
+app.post("/api/remote/state", async (c) => {
+  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}));
+  return remote.saveState(c, body) ? c.json({ ok: true }) : c.json({ error: "Not listening" }, 409);
+});
+app.get("/api/remote/players", (c) => {
+  const user = sessionUser(c);
+  return c.json({ players: user ? remote.listPlayers(user.id) : [] });
+});
+app.post("/api/remote/players/:id", async (c) => {
+  const user = sessionUser(c);
+  if (!user) return c.json({ error: "Only a signed-in device can do that" }, 403);
+  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}));
+  const problem = await remote.command(user.id, c.req.param("id"), body);
+  return problem ? c.json({ error: problem }, 404) : c.json({ ok: true });
+});
+
+// Lyrics for a song, time-synced where LRCLIB has them. A song that isn't in the library yet (a
+// preview) is looked up by the title, artist, album and duration the app sends.
+app.get("/api/tracks/:id/lyrics", async (c) => {
+  const id = deezer.dzId(c.req.param("id"));
+  const row = get<{ title: string; artist: string; album: string | null; duration_s: number | null }>(
+    "SELECT t.title, t.artist_name AS artist, a.title AS album, t.duration_s FROM tracks t LEFT JOIN albums a ON a.id = t.album_id WHERE t.id = ?", id);
+  const q = (k: string) => c.req.query(k)?.trim() || null;
+  const song = row
+    ? { title: row.title, artist: row.artist, album: row.album, durationS: row.duration_s }
+    : { title: q("title") ?? "", artist: q("artist") ?? "", album: q("album"), durationS: Number(q("duration")) || null };
+  if (!song.title || !song.artist) return c.json({ error: "Not found" }, 404);
+  const lyrics = await lyricsFor(row ? id : `${song.artist.toLowerCase()}|${song.title.toLowerCase()}`, song);
+  return c.json({ lyrics });
+});
+
 app.get("/api/tracks/:id/flac-check", async (c) => {
   try { return c.json(await spectrumFor(deezer.dzId(c.req.param("id")))); }
   catch (e) { const r = flacError(e); return c.json({ error: r.error }, r.status); }
@@ -523,7 +619,7 @@ app.post("/api/tracks/:id/flac-check/keep", (c) => {
 });
 
 // Discover: music picked from your stars and listening, in the sections you chose.
-app.get("/api/discover", async (c) => c.json(await discover()));
+app.get("/api/discover", async (c) => c.json(await discover(c.req.query("tz"))));
 
 // A song's 30-second preview, passed through so the browser only talks to Lodestar.
 app.get("/api/preview/:id", async (c) => {

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api } from "../api.ts";
+import { api, type ArtistHistory } from "../api.ts";
 import { Cover, Loading, Problem, Section, SongRows, Tile } from "../components.tsx";
 import { coverAt, plural } from "../format.ts";
 import { useLoad, useTitle } from "../hooks.ts";
@@ -25,6 +25,33 @@ function byRecord(list: Release[], starredAlbums: Set<string>) {
       ?? [...editions].sort((a, b) => (a.year ?? 0) - (b.year ?? 0))[0]!;
     return { lead, editions: editions.length, year: Math.min(...editions.map((e) => e.year ?? Infinity)) };
   });
+}
+
+const day = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+const nth = (n: number) => `${n.toLocaleString("en-GB")}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+const hours = (minutes: number) => minutes < 120 ? `${minutes} minutes` : `${Math.round(minutes / 60).toLocaleString("en-GB")} hours`;
+
+// You and this artist, from your listening history: since when, how much, and milestones.
+function YouAnd({ name, h }: { name: string; h: ArtistHistory }) {
+  return (
+    <Section title={`You and ${name}`}>
+      <div className="you-and">
+        <div className="you-and-nums">
+          <span><strong>{h.listens.toLocaleString("en-GB")}</strong>{h.listens === 1 ? "listen" : "listens"}</span>
+          <span><strong>{hours(h.minutes).split(" ")[0]}</strong>{hours(h.minutes).split(" ")[1]}</span>
+          <span><strong>{new Date(h.first.at).getFullYear()}</strong>first played</span>
+        </div>
+        <ul className="st-facts">
+          <li><strong>First listen</strong><span>“{h.first.title}”, on {day(h.first.at)}.</span></li>
+          {h.top.listens > 1 && <li><strong>Most played</strong><span>“{h.top.title}”, {h.top.listens.toLocaleString("en-GB")} times.</span></li>}
+          {h.milestones.map((m) => (
+            <li key={m.n}><strong>{nth(m.n)} listen</strong><span>“{m.title}”, on {day(m.at)}.</span></li>
+          ))}
+          <li><strong>Last listen</strong><span>“{h.last.title}”, on {day(h.last.at)}.</span></li>
+        </ul>
+      </div>
+    </Section>
+  );
 }
 
 const SINGLES_SHOWN = 12;
@@ -75,6 +102,7 @@ export function ArtistPage({ id }: { id: string }) {
           )}
         </Section>
       )}
+      {data.history && <YouAnd name={data.name} h={data.history} />}
       {albums.length > 0 && (
         <Section title="Albums">
           <div className="grid">

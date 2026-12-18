@@ -11,15 +11,19 @@ Sign-in: the first visit creates the only account (`POST /api/register`); sign-u
 | `GET /api/setup` | whether the first account still needs creating |
 | `POST /api/register` | create the first account: `{ name, username, password }` |
 | `POST /api/session` | sign in with `{ username, password }`; `GET` says who's signed in, `DELETE` signs out |
+| `POST /api/devices` | sign in another device (a TV approved from the phone) as you: `{ name }` gives `{ cookie, session, maxAgeDays, user }`, a new session for the device to keep as that cookie. Needs a signed-in session, not the token |
+| `GET /api/devices` | devices signed in that way: `{ devices: [{ id, name, createdAt, lastSeen }] }` |
+| `DELETE /api/devices/:id` | sign one of them out |
 | `GET /api/home` | the album to jump back into, the banner's spotlights (jump back in, a new release from your artists, this week in an earlier year, a favourite gone quiet), recent stars, most played |
-| `GET /api/discover` | Discover: new releases from your artists, songs picked for you, similar artists and the albums chart, in the sections and order saved in preferences (`discover`) |
+| `GET /api/discover?tz=` | Discover: new releases from your artists, songs picked for you, similar artists and the albums chart, in the sections and order saved in preferences (`discover`). With listening history imported, also `favourites` (most played songs not in your stars), `moment` (what you play at this time of the week, with a `title`; needs `tz`) and `forgotten` (loved, but not played for a year). Their items are songs with `because`, `listens`, `lastPlayed` and `starred` |
 | `GET /api/preview/:id` | a song's 30-second preview, passed through from Deezer |
 | `GET /api/app/latest` | the newest Android app: `{ versionCode, versionName, size, sha256, at, changes }`, where `changes` is what's new, newest version first (`[{ version, items }]`), or 404 |
 | `GET /api/app/apk` | that app's APK |
 | `GET /api/search?q=` | songs, albums and artists |
 | `GET /api/albums/:id` | an album with each song's star and state |
-| `GET /api/artists/:id` | top songs and albums |
+| `GET /api/artists/:id` | top songs and albums, and `history` (your listens, first and last listen, most played, milestones) or null |
 | `POST /api/tracks/:id/star` | star a song |
+| `POST /api/tracks/star` | star several songs: `{ ids }` (up to 100), replies `{ starred }` |
 | `POST /api/albums/:id/star` | star every song on an album |
 | `DELETE /api/tracks/:id/star` | unstar a song: `{ id, starred, removedAt }` |
 | `DELETE /api/albums/:id/star` | unstar a whole album: `{ id, starred, removedAt }` |
@@ -38,9 +42,16 @@ Sign-in: the first visit creates the only account (`POST /api/register`); sign-u
 | `GET /api/flac-check` | FLAC check settings, counts, library check progress and flagged songs; `PATCH` with `{ on?, action?: "replace" \| "mark" }` |
 | `POST /api/flac-check/scan` | check the songs not checked yet, in the background; `DELETE` stops it |
 | `GET /api/tracks/:id/flac-check` | check one song now: verdict, note and its spectrogram (`picture`, 0–255 values, time across, pitch up) |
+| `GET /api/tracks/:id/lyrics` | lyrics from LRCLIB, kept once found: `{ lyrics: { synced: [{ at, text }] \| null, plain, instrumental } \| null }` (`at` in ms). For a song not in the library, pass `title`, `artist`, `album`, `duration` |
+| `GET /api/remote/listen` | Play on: a TV keeps this open (server-sent events: `hello`, `command`, `ping`) to be listed and take commands. Needs a device sign-in |
+| `POST /api/remote/state` | the listening TV says what it's playing: `{ playing, track: { id, title, artist, album, cover, durationS, albumId } \| null, positionMs, shuffle, repeat, preview, upNext, volume: { level, max, fixed } }` |
+| `GET /api/remote/players` | TVs listening now, with what they're playing: `{ players: [{ id, name, state, ageMs }] }` |
+| `GET /api/remote/watch` | the same list as server-sent events (`players`, `ping`): sent at once, then whenever a TV connects, goes or changes what it's doing |
+| `POST /api/remote/players/:id` | send a TV a command: `{ action: "play", trackIds, startId?, shuffle?, positionMs? }`, `{ action: "preview", song }`, `toggle`, `pause`, `resume`, `next`, `previous`, `seek` (`positionMs`), `shuffle` (`on`), `repeat` (`mode`), `jump` (`trackId`), or `volume` (`level`, or `step`: 1 or -1) |
+| `GET /api/radio?seeds=&not=&count=` | keep the music going: up to `count` (20) of your playable songs that suit the songs in `seeds` (most recent first), leaving out `not` and anything played in the last 3 hours: `{ tracks }` |
 | `POST /api/tracks/:id/flac-check/better` | look for a better copy of a flagged song; `.../keep` keeps the one it has |
 | `GET /api/activity` | albums being made ready, ones waiting to retry, how many imports need you, and a running log |
-| `GET /api/preferences` | server-wide choices; `PATCH` with `{ quality: "lossless" \| "hires" \| "compact", fallback: "next-best" \| "wait", discover: [{ id, on }] }` (Discover sections in order: new, picks, similar, charts) |
+| `GET /api/preferences` | server-wide choices; `PATCH` with `{ quality: "lossless" \| "hires" \| "compact", fallback: "next-best" \| "wait", discover: [{ id, on }] }` (Discover sections in order: new, picks, favourites, moment, forgotten, similar, charts) |
 | `PATCH /api/me` | change your name; `POST /api/me/password` changes your password |
 | `GET /api/scrobbling` | Last.fm and ListenBrainz connections (connect with `POST /api/scrobbling/listenbrainz` or `/lastfm/start`) |
 | `GET /api/art/:kind/:hash/:size` | album and artist artwork, passed through from Deezer so browsers only talk to Lodestar |
@@ -58,7 +69,7 @@ History brought in from other services counts for Stats only; it never stars any
 | `POST /api/history/lastfm` | `{ user, apiKey }`, either left out to use the scrobbling connection |
 | `POST /api/history/listenbrainz` | `{ user }` |
 | `DELETE /api/history/:id` | takes an import's listens back out |
-| `GET /api/stats?period=30d\|year\|2024\|all&tz=Europe/London` | everything on the Stats page |
+| `GET /api/stats?period=30d\|year\|2024\|all&tz=Europe/London` | everything on the Stats page, including `facts.milestones` (round numbers reached in the period) |
 
 ## Setup and connections
 

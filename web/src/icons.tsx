@@ -15,6 +15,7 @@ export const STAR_PATH = "M12 1l2.2 8.8L23 12l-8.8 2.2L12 23l-2.2-8.8L1 12l8.8-2
 export const Home = ({ size = 20, ...r }: P) => <svg {...line(size, r)}><path d="M4 10l8-6 8 6v10h-5v-6H9v6H4z" /></svg>;
 export const Search = ({ size = 20, ...r }: P) => <svg {...line(size, r)}><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg>;
 export const Library = ({ size = 20, ...r }: P) => <svg {...line(size, r)}><path d="M5 4v16M10 4v16M14.5 4.5l5 15" /></svg>;
+export const Lyrics = ({ size = 20, ...r }: P) => <svg {...line(size, r)}><path d="M4 6h16M4 11h12M4 16h8M20 18v-8" /><circle cx="17.5" cy="18" r="2.5" /></svg>;
 export const Back = ({ size = 18, ...r }: P) => <svg {...line(size, { strokeWidth: 2, ...r })}><path d="M15 5l-7 7 7 7" /></svg>;
 export const Forward = ({ size = 18, ...r }: P) => <svg {...line(size, { strokeWidth: 2, ...r })}><path d="M9 5l7 7-7 7" /></svg>;
 export const Shuffle = ({ size = 18, ...r }: P) => <svg {...line(size, r)}><path d="M16 4h4v4M4 20L20 4M20 16v4h-4M15 15l5 5M4 4l5 5" /></svg>;

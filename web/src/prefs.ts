@@ -35,12 +35,13 @@ export interface Prefs {
   level: boolean;   // even volume: every song at the same loudness
   visualiser: VisualiserChoice;
   sidebar: "full" | "mini";
+  lyrics: boolean;  // lyrics in the full-screen player, on until you turn them off (and the other way round)
 }
 
 const KEY = "lodestar.prefs";
 const DEFAULTS: Prefs = {
   theme: "night", accent: "polar", tint: false, animations: true,
-  eq: { on: false, preset: "Flat", gains: [...PRESETS.Flat] }, level: true, visualiser: "aurora", sidebar: "full",
+  eq: { on: false, preset: "Flat", gains: [...PRESETS.Flat] }, level: true, visualiser: "aurora", sidebar: "full", lyrics: false,
 };
 
 function load(): Prefs {

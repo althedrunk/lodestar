@@ -42,6 +42,7 @@ import com.aldarbs.lodestar.Graph
 import com.aldarbs.lodestar.data.Look
 import com.aldarbs.lodestar.data.Place
 import com.aldarbs.lodestar.data.Preferences
+import com.aldarbs.lodestar.data.fallbackDetail
 import com.aldarbs.lodestar.ui.ACCENTS
 import com.aldarbs.lodestar.ui.AppUpdateCard
 import com.aldarbs.lodestar.ui.Ls
@@ -172,6 +173,35 @@ fun SettingsScreen(graph: Graph, activity: Activity) {
                 "This phone only. Loud songs are turned down to match the rest, so you may want the volume a little higher.",
                 style = Type.small, color = c.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
             )
+            val keep by graph.store.keepGoing.collectAsStateWithLifecycle()
+            Spacer(Modifier.height(8.dp))
+            Text("Keep the music going", style = Type.bodyStrong, color = c.ink, modifier = Modifier.padding(horizontal = 20.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (keep) "When what you're playing runs out, more of your songs like it play next." else "Music stops when what you're playing runs out.",
+                style = Type.small, color = c.muted, modifier = Modifier.padding(horizontal = 20.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((value, label) in listOf(true to "On", false to "Off")) {
+                    Choice(label, keep == value, Modifier.weight(1f)) { graph.store.setKeepGoing(value) }
+                }
+            }
+            val fade by graph.store.crossfade.collectAsStateWithLifecycle()
+            Spacer(Modifier.height(20.dp))
+            Text("Crossfade", style = Type.bodyStrong, color = c.ink, modifier = Modifier.padding(horizontal = 20.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (fade == 0) "Songs run straight into each other, with no gap." else "Each song fades into the next over $fade seconds. Songs that follow on from each other on an album still run straight on.",
+                style = Type.small, color = c.muted, modifier = Modifier.padding(horizontal = 20.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((value, label) in listOf(0 to "Off", 3 to "3s", 6 to "6s", 10 to "10s")) {
+                    Choice(label, fade == value, Modifier.weight(1f)) { graph.store.setCrossfade(value) }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
             }
         }
 
@@ -286,6 +316,25 @@ fun SettingsScreen(graph: Graph, activity: Activity) {
                     }
                 }
             }
+            Spacer(Modifier.height(20.dp))
+            Text("If there's no copy of that kind", style = Type.bodyStrong, color = c.ink, modifier = Modifier.padding(horizontal = 20.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(fallbackDetail(shown?.quality ?: "lossless", shown?.fallback ?: "next-best"), style = Type.small, color = c.muted, modifier = Modifier.padding(horizontal = 20.dp))
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((value, label) in listOf("next-best" to "Next best", "wait" to "Keep waiting")) {
+                    Choice(label, shown?.fallback == value, Modifier.weight(1f)) {
+                        val before = shown ?: return@Choice
+                        if (before.fallback == value) return@Choice
+                        prefs = before.copy(fallback = value)
+                        scope.launch {
+                            runCatching { graph.api.setFallback(value) }
+                                .onSuccess { prefs = it; graph.say("Saved") }
+                                .onFailure { prefs = before; graph.say("Couldn't save that. Try again in a moment.") }
+                        }
+                    }
+                }
+            }
             Text(
                 "Applies to music you star from now on. Discover's sections, scrobbling and imports are on the website.",
                 style = Type.small, color = c.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
@@ -310,6 +359,24 @@ fun SettingsScreen(graph: Graph, activity: Activity) {
                         }
                 },
             )
+            Spacer(Modifier.height(12.dp))
+            Card {
+                val tests by graph.updater.testBuilds.collectAsStateWithLifecycle()
+                Text("Test builds", style = Type.bodyStrong, color = c.ink, modifier = Modifier.padding(horizontal = 20.dp))
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (tests) "Lodestar also offers test builds from GitHub, to try new things before a proper release. They can be rough around the edges."
+                    else "Only proper releases are offered.",
+                    style = Type.small, color = c.muted, modifier = Modifier.padding(horizontal = 20.dp),
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for ((value, label) in listOf(true to "On", false to "Off")) {
+                        Choice(label, tests == value, Modifier.weight(1f)) { if (tests != value) graph.updater.setTestBuilds(value) }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
         }
     }
 }

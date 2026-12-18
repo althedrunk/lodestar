@@ -18,6 +18,9 @@ export interface Track {
   upgrade?: FlacUpgrade | null;  // whether Lodestar is looking for a better copy
 }
 
+// Lyrics from LRCLIB, through the server. `synced` lines carry when they're sung, in ms.
+export interface Lyrics { synced: { at: number; text: string }[] | null; plain: string | null; instrumental: boolean }
+
 // The FLAC check (Settings, FLAC check). A song only carries one when something looks wrong.
 export type FlacVerdict = "genuine" | "lossy" | "lossy-high" | "upsampled" | "unknown";
 export type FlacUpgrade = "none" | "looking" | "none-found" | "kept";
@@ -75,15 +78,20 @@ export interface Copy {
 }
 export interface Copies { searchedAt: number | null; quality: QualityChoice; strict: boolean; starred: number; copies: Copy[] }
 export type FallbackChoice = "next-best" | "wait";
-export type DiscoverSectionId = "new" | "picks" | "similar" | "charts";
+export type DiscoverSectionId = "new" | "picks" | "favourites" | "moment" | "forgotten" | "similar" | "charts";
 export interface Preferences { quality: QualityChoice; fallback: FallbackChoice; discover: Array<{ id: DiscoverSectionId; on: boolean }> }
 
 export interface DiscoverRelease { id: string; title: string; type: string | null; cover: string | null; released: string; artist: string; artistId: string }
 export interface DiscoverSong { id: string; title: string; artist: string; artistId: string; durationS: number | null; album: { id: string; title: string; cover: string | null } | null; because: string }
 export interface DiscoverArtist { id: string; name: string; picture: string | null; because: string }
 export interface ChartAlbum { position: number; id: string; title: string; artist: string; artistId: string; cover: string | null }
+// A song from your listening history: how often you played it, when last, and whether it's
+// in your stars already.
+export interface HistorySong extends DiscoverSong { listens: number; lastPlayed: number; starred: boolean }
 export type DiscoverSection =
   | { id: "new"; items: DiscoverRelease[] } | { id: "picks"; items: DiscoverSong[] }
+  | { id: "favourites"; items: HistorySong[] } | { id: "forgotten"; items: HistorySong[] }
+  | { id: "moment"; title?: string; slot?: string; items: HistorySong[] }
   | { id: "similar"; items: DiscoverArtist[] } | { id: "charts"; items: ChartAlbum[] };
 
 export interface SearchTrack {
@@ -98,7 +106,16 @@ export interface ArtistDetail {
   id: string; name: string; picture: string | null;
   top: Array<{ id: string; title: string; durationS: number | null; album: { id: string; title: string } | null }>;
   albums: Array<{ id: string; title: string; type: string | null; year: number | null; cover: string | null }>;
+  history: ArtistHistory | null;
 }
+// You and an artist, from your listening history.
+export interface ArtistHistory {
+  listens: number; minutes: number;
+  first: { title: string; at: number }; last: { title: string; at: number };
+  top: { title: string; listens: number };
+  milestones: Array<{ n: number; title: string; at: number }>;
+}
+export interface Milestone { kind: "all" | "artist" | "first"; n: number; artist: string | null; title: string; at: number }
 
 export type StarredItem = ({ kind: "album" } & Album) | ({ kind: "songs"; songs: number } & Album) | ({ kind: "track" } & Track);
 
@@ -160,6 +177,7 @@ export interface Stats {
     mostSkipped?: { title: string; artist: string; times: number } | null;
     newArtists?: number | null;
     first?: { title: string; artist: string; at: number } | null;
+    milestones?: Milestone[];
   };
   sources: Record<string, number>;
 }
@@ -214,6 +232,10 @@ export const api = {
   importLastfm: (user: string, apiKey: string) => call<{ id: number }>("/api/history/lastfm", { method: "POST", body: JSON.stringify({ user, apiKey }) }),
   importListenBrainz: (user: string) => call<{ id: number }>("/api/history/listenbrainz", { method: "POST", body: JSON.stringify({ user }) }),
   removeHistoryImport: (id: number) => call<unknown>(`/api/history/${id}`, { method: "DELETE" }),
+  lyrics: (t: Pick<Track, "id" | "title" | "artist" | "album" | "durationS">) =>
+    call<{ lyrics: Lyrics | null }>(`/api/tracks/${seg(t.id)}/lyrics?${new URLSearchParams({
+      title: t.title, artist: t.artist, ...(t.album ? { album: t.album } : {}), ...(t.durationS ? { duration: String(t.durationS) } : {}),
+    })}`).then((r) => r.lyrics),
   stats: (period: string) => call<Stats>(`/api/stats?${new URLSearchParams({ period, tz: Intl.DateTimeFormat().resolvedOptions().timeZone })}`),
   testConnection: (kind: ConnectionKind, values: Record<string, string>) =>
     call<ConnectionTest>(`/api/connections/${kind}/test`, { method: "POST", body: JSON.stringify(values) }),
@@ -226,7 +248,7 @@ export const api = {
     call<{ user: User }>("/api/session", { method: "POST", body: JSON.stringify({ username, password }) }),
   signOut: () => call<{ ok: boolean }>("/api/session", { method: "DELETE" }),
   home: () => call<Home>("/api/home"),
-  discover: () => call<{ day: string; sections: DiscoverSection[] }>("/api/discover"),
+  discover: () => call<{ day: string; sections: DiscoverSection[] }>(`/api/discover?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`),
   library: () => call<{ tracks: Track[]; importsNeedingYou: number }>("/api/library"),
   imports: () => call<{ items: Import[]; lookalikes?: Lookalike[] }>("/api/imports"),
   lookalikeYes: (id: number) => call<{ title: string; already: boolean }>(`/api/lookalikes/${id}/yes`, { method: "POST" }),
@@ -235,6 +257,7 @@ export const api = {
   album: (id: string) => call<AlbumDetail>(`/api/albums/${seg(id)}`),
   artist: (id: string) => call<ArtistDetail>(`/api/artists/${seg(id)}`),
   starTrack: (id: string) => call<Track>(`/api/tracks/${seg(id)}/star`, { method: "POST" }),
+  starTracks: (ids: string[]) => call<{ starred: string[] }>("/api/tracks/star", { method: "POST", body: JSON.stringify({ ids }) }),
   unstarTrack: (id: string) => call<Unstarred>(`/api/tracks/${seg(id)}/star`, { method: "DELETE" }),
   starAlbum: (id: string) => call<AlbumDetail>(`/api/albums/${seg(id)}/star`, { method: "POST" }),
   unstarAlbum: (id: string) => call<Unstarred>(`/api/albums/${seg(id)}/star`, { method: "DELETE" }),

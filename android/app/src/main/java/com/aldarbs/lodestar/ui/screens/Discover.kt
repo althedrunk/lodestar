@@ -1,5 +1,7 @@
 // Discover: new music picked from what you star and play. Which sections show, and in what
 // order, is chosen in the website's Settings. Songs you haven't starred play a 30-second preview.
+// With listening history imported, three sections come from it: songs you loved elsewhere (with
+// Star all), what you play at this time of the week, and forgotten favourites.
 package com.aldarbs.lodestar.ui.screens
 
 import androidx.compose.foundation.clickable
@@ -23,6 +25,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,6 +40,7 @@ import com.aldarbs.lodestar.data.ChartAlbum
 import com.aldarbs.lodestar.data.DiscoverArtist
 import com.aldarbs.lodestar.data.DiscoverRelease
 import com.aldarbs.lodestar.data.DiscoverSong
+import com.aldarbs.lodestar.data.HistorySong
 import com.aldarbs.lodestar.data.LooseSong
 import com.aldarbs.lodestar.data.json
 import com.aldarbs.lodestar.ui.Cover
@@ -81,6 +89,8 @@ fun DiscoverScreen(graph: Graph, go: Go) {
     val player by graph.player.ui.collectAsStateWithLifecycle()
     val load = rememberLoad(Unit) { graph.api.discover() }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val scope = rememberCoroutineScope()
+    var starring by remember { mutableStateOf(false) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 20.dp, bottom = 28.dp)) {
         item {
@@ -132,6 +142,43 @@ fun DiscoverScreen(graph: Graph, go: Go) {
                         Spacer(Modifier.height(6.dp))
                     }
                     looseSongs(graph, list.map { LooseSong(it.id, it.title, it.artist, it.durationS, it.album?.cover, it.album?.id, it.album?.title) }, lib, player)
+                }
+                "favourites", "moment", "forgotten" -> {
+                    val list = section.items.decode<HistorySong>()
+                    if (list.isEmpty()) continue
+                    val why = list.associate { it.id to it.because }
+                    val left = list.filter { it.id !in lib.starred }
+                    item(key = section.id) {
+                        Spacer(Modifier.height(32.dp))
+                        when (section.id) {
+                            "favourites" -> SectionTitle(
+                                "Loved elsewhere", action = if (left.size > 1) (if (starring) "Adding…" else "Star all ${left.size}") else null,
+                                onAction = if (left.size > 1 && !starring) ({
+                                    starring = true
+                                    scope.launch {
+                                        runCatching { graph.api.starTracks(left.map { it.id }) }
+                                            .onSuccess { graph.say("Added ${it.starred.size} songs to your stars. Lodestar is fetching them.") }
+                                            .onFailure { graph.say("Couldn't add those songs. Try again in a moment.") }
+                                        graph.library.refreshSoon()
+                                        starring = false
+                                    }
+                                }) else null,
+                            )
+                            "forgotten" -> SectionTitle("Forgotten favourites", action = "New each day")
+                            else -> SectionTitle(section.title ?: "Right now", action = "From your history")
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            when (section.id) {
+                                "favourites" -> "Your most played songs from your imported history that aren't in your stars yet. Star one and Lodestar fetches it."
+                                "forgotten" -> "Songs you played loads, but not for over a year."
+                                else -> "What you play most at this time of the week."
+                            },
+                            style = Type.small, color = c.muted, modifier = Modifier.padding(horizontal = 20.dp),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    looseSongs(graph, list.map { it.loose() }, lib, player, sub = { s -> "${s.artist} · ${why[s.id].orEmpty()}" }, keyPrefix = section.id)
                 }
                 "similar" -> {
                     val list = section.items.decode<DiscoverArtist>()
