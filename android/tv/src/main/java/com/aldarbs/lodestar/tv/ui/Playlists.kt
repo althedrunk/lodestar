@@ -4,6 +4,7 @@ package com.aldarbs.lodestar.tv.ui
 
 import android.view.KeyEvent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,10 +35,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -230,7 +233,7 @@ fun PickSongsScreen(graph: TvGraph, go: Go, id: Int) {
 private val NAMES = listOf("Morning", "Working", "Chilled", "Dinner", "Party", "Late night", "Sunday", "Road trip", "Singalong", "Favourites")
 
 // A new playlist's name (id null; made with these songs in it), or a new name for an old one.
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun NamePlaylistScreen(graph: TvGraph, go: Go, id: Int?, songs: List<Track>) {
     val c = Ls.colors
@@ -239,6 +242,7 @@ fun NamePlaylistScreen(graph: TvGraph, go: Go, id: Int?, songs: List<Track>) {
     var busy by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
     FocusFirst(first, Unit)
+    val done = remember { FocusRequester() }
     // Making it takes a moment; if you've gone Back by then, stay where you went.
     val here = remember { booleanArrayOf(true) }
     DisposableEffect(Unit) { onDispose { here[0] = false } }
@@ -267,8 +271,12 @@ fun NamePlaylistScreen(graph: TvGraph, go: Go, id: Int?, songs: List<Track>) {
             Text(if (id == null) "New playlist" else "Rename", style = Headline.copy(fontSize = 34.sp, letterSpacing = (-1.2).sp), color = c.ink, modifier = Modifier.padding(bottom = 6.dp))
             Letters(graph, name, { name = it.take(PLAYLIST_NAME_MAX).replaceFirstChar { ch -> ch.uppercase() } }, "Name", first, say = "Say a name for the playlist")
         }
-        Column(Modifier.weight(1f).padding(top = 58.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            PillButton(if (id == null) "Create" else "Save", filled = true, icon = Icons.Tick) { use(name) }
+        // Moving over from the letters always lands on the button, never on one of the names below.
+        Column(
+            Modifier.weight(1f).padding(top = 58.dp).focusProperties { enter = { done } }.focusGroup(),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            PillButton(if (id == null) "Create" else "Save", Modifier.focusRequester(done), filled = true, icon = Icons.Tick) { use(name) }
             if (songs.size == 1) Quiet("${songs.first().title} goes in first.")
             if (id == null) {
                 val unused = NAMES.filter { n -> playlists.list.none { it.name.equals(n, ignoreCase = true) } }

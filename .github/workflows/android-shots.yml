@@ -137,13 +137,3 @@ jobs:
         with:
           name: playlists-${{ matrix.app }}
           path: android/out/shots/
-
-      - name: Small copies in the log
-        if: always()
-        working-directory: android/out/shots
-        run: |
-          which convert >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick >/dev/null)
-          for f in *.png; do
-            convert "$f" -resize 960x960 -quality 72 "${f%.png}.jpg"
-            echo "PICTURE ${f%.png}"; base64 -w 4000 "${f%.png}.jpg" | sed 's/^/PIC:/'; echo "PICTURE-END"
-          done
