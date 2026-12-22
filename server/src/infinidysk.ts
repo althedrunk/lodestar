@@ -128,7 +128,7 @@ export async function version(): Promise<string> {
 // changes nothing for anything else that uses InfiniDysk.
 export const EXTRAS = ["*.log", "*.cue", "*.txt", "*.m3u", "*.m3u8", "*.accurip", "*.md5", "*.ffp", "*.sha1"];
 // Other non-media files that may be blocked when one of them is what tripped the import.
-const ALSO_BLOCKABLE = new Set(["jpg", "jpeg", "png", "gif", "bmp", "webp", "pdf", "htm", "html", "url"]);
+const ALSO_BLOCKABLE = new Set(["jpg", "jpeg", "png", "gif", "bmp", "webp", "pdf", "htm", "html", "url", "db"]);
 
 const PACKED = /^(.+?): compressed (?:RAR|7z) archives cannot be streamed/;
 const blockable = (ext: string) => ALSO_BLOCKABLE.has(ext) || EXTRAS.includes(`*.${ext}`);
@@ -185,11 +185,21 @@ export async function retryWithoutExtras(
   const packed = compressedFile(failMessage);
   if (!packed?.extra || retried.has(nzoId)) return null;
   const added = await blockFiles([...EXTRAS, packed.extra]);
+  const id = await requeue(nzoId, (next) => { retried.add(next); queued(next); });
+  return { id, file: packed.name, added };
+}
+
+async function requeue(nzoId: string, queued: (id: string) => void): Promise<string> {
   const id = await retry(nzoId);
-  retried.add(id);
   replaced.add(nzoId);
   queued(id);
   // The failed job stays in history beside its retry; it isn't wanted there.
   await forgetHistory(nzoId).catch(() => {});
-  return { id, file: packed.name, added };
+  return id;
+}
+
+// Another go because you asked for one, whatever it failed over.
+export async function retryAsked(nzoId: string, failMessage: string | null | undefined, queued: (id: string) => void): Promise<string> {
+  retried.delete(nzoId);
+  return (await retryWithoutExtras(nzoId, failMessage, queued))?.id ?? requeue(nzoId, queued);
 }

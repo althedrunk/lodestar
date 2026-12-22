@@ -14,7 +14,9 @@ import { CopyError, letGoOfSongs, starredCount } from "./copies.ts";
 import { all, get, now, run, transaction, type GrabRow, type TrackRow } from "./db.ts";
 import { ready } from "./connections.ts";
 import * as dysk from "./infinidysk.ts";
+import { HttpError } from "./http.ts";
 import { log, message } from "./log.ts";
+import { explain } from "./reasons.ts";
 import { norm } from "./sources/matching.ts";
 import { findLookalikes, lookalikeCount, lookalikesForGrab, rememberNo, settledLookalikes, type LookalikeRow } from "./lookalikes.ts";
 import { isAudio, matchFiles, readFileInfo, type AudioFile } from "./tags.ts";
@@ -142,7 +144,7 @@ export async function scanImports(): Promise<void> {
   } finally {
     scanning = false;
     // While something is still importing, look again soon rather than in a minute.
-    if (!soon && get("SELECT 1 FROM imports WHERE status = 'importing'")) {
+    if (!soon && get("SELECT 1 FROM imports WHERE status IN ('importing', 'checking')")) {
       soon = setTimeout(() => { soon = null; void scanImports(); }, SOON_MS);
     }
   }
@@ -460,21 +462,63 @@ export async function removeImport(nzoId: string) {
   setStatus(nzoId, "removed");
 }
 
-// For the Import page: everything from the last 30 days, newest first.
-export function listImports() {
-  const since = now() - 30 * 24 * 3600 * 1000;
+// "Try again" for an import that failed. If its files are in InfiniDysk they're looked at again;
+// otherwise InfiniDysk runs the job again from the NZB it kept. Returns the import's id, which
+// changes when it's a new job.
+export async function retryImport(nzoId: string): Promise<string> {
+  const row = get<ImportRow>("SELECT * FROM imports WHERE nzo_id = ?", nzoId);
+  if (!row) throw new CopyError("That import isn't here any more", 404);
+  if (row.status !== "failed") throw new CopyError("That import is already on its way", 409);
+  if (row.dir) {
+    const dir = row.dir;
+    const inside = await viaInfiniDysk(dysk.walk(dir).catch((e) => {
+      if (e instanceof HttpError && e.status === 404) return [];
+      throw e;
+    }));
+    if (inside.some((e) => isAudio(e.name))) {
+      setStatus(nzoId, "checking");
+      void scanImports();
+      return nzoId;
+    }
+  }
+  const slot = await viaInfiniDysk(dysk.historySlot(nzoId));
+  let id = nzoId;
+  if (slot && slot.status !== "Completed") {
+    id = await viaInfiniDysk(dysk.retryAsked(nzoId, slot.fail_message, (next) => transaction(() => {
+      // A scan running at this moment may have taken the new job for a stranger.
+      run("DELETE FROM imports WHERE nzo_id = ?", next);
+      run("UPDATE imports SET nzo_id = ?, dir = NULL, status = 'importing', note = NULL, created_at = ?, updated_at = ? WHERE nzo_id = ?", next, now(), now(), nzoId);
+    })));
+  } else if (slot || await viaInfiniDysk(dysk.queueSlot(nzoId))) {
+    run("UPDATE imports SET status = 'importing', note = NULL, created_at = ?, updated_at = ? WHERE nzo_id = ?", now(), now(), nzoId);
+  } else throw new CopyError("InfiniDysk doesn't have this one any more. Drop the NZB on the Import page again.", 409);
+  log.info(`Trying "${row.name}" again, as you asked`);
+  void scanImports();
+  return id;
+}
+
+// Imports as the browser sees them, newest first.
+function importViews(where: string, ...values: Array<string | number>) {
   return all<ImportRow & { album_title: string | null; album_artist: string | null; album_cover: string | null }>(
     `SELECT i.*, a.title AS album_title, a.artist_name AS album_artist, a.cover AS album_cover
      FROM imports i LEFT JOIN albums a ON a.id = i.album_id
-     WHERE i.status IN ('importing', 'checking', 'needs-you') OR i.updated_at > ?
-     ORDER BY i.updated_at DESC LIMIT 60`, since,
+     WHERE ${where} ORDER BY i.updated_at DESC LIMIT 60`, ...values,
   ).map((r) => ({
     id: r.nzo_id, name: r.name, status: r.status, note: r.note, at: r.updated_at,
     album: r.album_id ? { id: r.album_id, title: r.album_title ?? "", artist: r.album_artist ?? "", cover: r.album_cover } : null,
     suggestions: r.suggestions ? JSON.parse(r.suggestions) as Suggestion[] : [],
     songs: r.status === "needs-you" && r.songs ? JSON.parse(r.songs) as ImportSong[] : null,
+    reason: r.status === "failed" ? explain(r.note) : null,
   }));
 }
+
+// For the Import page: everything from the last 30 days.
+export const listImports = () =>
+  importViews("i.status IN ('importing', 'checking', 'needs-you') OR i.updated_at > ?", now() - 30 * 24 * 3600 * 1000);
+// For its Health tab: the ones that failed, on their way, and just added.
+export const failedImports = () => importViews("i.status = 'failed'");
+export const workingImports = () => importViews("i.status IN ('importing', 'checking')");
+export const recentlyAdded = () => importViews("i.status = 'adopted' AND i.updated_at > ?", now() - 3600_000).map((i) => ({ id: i.id, note: i.note }));
 
 // How many imports are waiting for you to say which album they are.
 export const importsNeedingYou = () => (get<{ n: number }>("SELECT COUNT(*) AS n FROM imports WHERE status = 'needs-you'")?.n ?? 0) + lookalikeCount();

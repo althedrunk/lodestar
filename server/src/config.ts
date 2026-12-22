@@ -14,6 +14,8 @@ const url = (value: string) => value.replace(/\/+$/, "");
 export const config = {
   port: Number(read("PORT", "3000")),
   dataDir: read("DATA_DIR", "/data"),
+  // Where backups go (see backups.ts). Another disk is best; unset, they sit with the data.
+  backupDir: read("BACKUP_DIR", `${read("DATA_DIR", "/data")}/backups`),
   // The app and any API caller send this as `Authorization: Bearer <token>` (or ?token=).
   // Optional: without it, only signed-in browsers and the app's own sessions get in.
   token: read("LODESTAR_TOKEN", ""),

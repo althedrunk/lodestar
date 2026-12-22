@@ -38,6 +38,9 @@ Sign-in: the first visit creates the only account (`POST /api/register`); sign-u
 | `POST /api/imports/nzb` | an NZB without an album: Lodestar works out which album it is |
 | `GET /api/imports` → `lookalikes` | files held back because they run the same length as a starred song still waiting; answer with `POST /api/lookalikes/:id/yes` (link it) or `.../no` (let it go) |
 | `POST /api/imports/:id/adopt` | `{ albumId, tracks? }`: say which album an import is, and optionally which of its songs to keep (fills the songs that have no file yet; if it holds nothing new, its songs take over); `.../ignore` ignores it, `DELETE` removes it from InfiniDysk |
+| `GET /api/imports/health` | what failed in the last 30 days and why, in plain words: albums still stuck, ones being tried again, ones another copy has since sorted, your own NZBs that failed, and a count per reason |
+| `POST /api/imports/:id/retry` | another go at one of your own NZBs that failed; answers with its id, which changes when InfiniDysk runs it as a new job |
+| `POST /api/albums/:id/retry` | search afresh for an album whose copies failed, and try again the ones that could work this time |
 | `POST /api/albums/:id/look-again` | search again now for an album nothing was found for |
 | `GET /api/flac-check` | FLAC check settings, counts, library check progress and flagged songs; `PATCH` with `{ on?, action?: "replace" \| "mark" }` |
 | `POST /api/flac-check/scan` | check the songs not checked yet, in the background; `DELETE` stops it |
@@ -95,3 +98,15 @@ Keys never go back to the browser: it only sees that one is saved and its last f
 | `GET /api/connections` | addresses, folder, category, and which keys are saved |
 | `POST /api/connections/:kind/test` | test `infinidysk` or `prowlarr` details without saving; a blank key means the saved one |
 | `PUT /api/connections/:kind` | test, then save if it works |
+
+## Backups
+
+These need a signed-in session, not the token, because a backup holds your account and keys.
+
+| Route | |
+|---|---|
+| `GET /api/backups` | `{ items: [{ name, kind, at, size, stars, listens }], next, problem, sameDisk }`; `kind` is `nightly`, `manual`, `before-restore` or `uploaded` |
+| `POST /api/backups` | back up now |
+| `GET /api/backups/:name` | download one |
+| `POST /api/backups/upload` | add a downloaded backup to the list (file as the body); it's checked first |
+| `POST /api/backups/:name/restore` | go back to it: Lodestar restarts to finish, and `startedAt` in `GET /api/setup` changes once it has |

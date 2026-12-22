@@ -1,4 +1,4 @@
-// Preferences kept on this device: look, page animations, EQ, even volume and visualiser. (Headphones and screens
+// Preferences kept on this device: look, text size, layout, page animations, EQ, even volume and visualiser. (Headphones and screens
 // differ between devices, so these aren't synced.)
 import { useSyncExternalStore } from "react";
 
@@ -24,6 +24,10 @@ export const PRESETS: Record<string, number[]> = {
   "Late night": [-3, -2, -1, 0, 1, 1, 0, -1, -2, -3],
 };
 
+// How big the words are, and how much room everything takes. styles.css does the work.
+export type TextSize = "normal" | "small" | "smaller";
+export type PageLayout = "comfortable" | "compact";
+
 export type VisualiserChoice = "aurora" | "spectrum" | "halo" | "off";
 
 export interface Prefs {
@@ -31,6 +35,8 @@ export interface Prefs {
   accent: AccentKey;
   tint: boolean;
   animations: boolean;
+  text: TextSize;
+  layout: PageLayout;
   eq: { on: boolean; preset: string; gains: number[] };
   level: boolean;   // even volume: every song at the same loudness
   visualiser: VisualiserChoice;
@@ -40,7 +46,7 @@ export interface Prefs {
 
 const KEY = "lodestar.prefs";
 const DEFAULTS: Prefs = {
-  theme: "night", accent: "polar", tint: false, animations: true,
+  theme: "night", accent: "polar", tint: false, animations: true, text: "normal", layout: "comfortable",
   eq: { on: false, preset: "Flat", gains: [...PRESETS.Flat] }, level: true, visualiser: "aurora", sidebar: "full", lyrics: false,
 };
 
@@ -53,6 +59,8 @@ function load(): Prefs {
     if (!ACCENTS.some((a) => a.key === prefs.accent)) prefs.accent = "polar";
     if (prefs.eq.gains.length !== BANDS.length) prefs.eq.gains = [...PRESETS.Flat];
     if (!["aurora", "spectrum", "halo", "off"].includes(prefs.visualiser)) prefs.visualiser = "aurora";
+    if (!["normal", "small", "smaller"].includes(prefs.text)) prefs.text = "normal";
+    if (!["comfortable", "compact"].includes(prefs.layout)) prefs.layout = "comfortable";
     return prefs;
   } catch {
     return DEFAULTS;
@@ -75,6 +83,8 @@ export function apply() {
   root.dataset.tint = prefs.tint ? "on" : "off";
   root.dataset.animations = prefs.animations ? "on" : "off";
   root.dataset.sidebar = prefs.sidebar;
+  root.dataset.text = prefs.text;
+  root.dataset.layout = prefs.layout;
   const bg = getComputedStyle(root).getPropertyValue("--bg").trim();
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg.startsWith("#") ? bg : resolvedTheme() === "day" ? "#F3F5F9" : "#0B0D14");
 }
