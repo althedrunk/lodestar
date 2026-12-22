@@ -15,7 +15,7 @@
         var p = JSON.parse(localStorage.getItem("lodestar.prefs") || "{}"), r = document.documentElement;
         var t = p.theme || "night";
         if (t === "system") t = matchMedia("(prefers-color-scheme: light)").matches ? "day" : "night";
-        r.dataset.theme = t; r.dataset.accent = p.accent || "polar"; r.dataset.tint = p.tint ? "on" : "off"; r.dataset.animations = p.animations === false ? "off" : "on"; r.dataset.sidebar = p.sidebar === "mini" ? "mini" : "full";
+        r.dataset.theme = t; r.dataset.accent = p.accent || "polar"; r.dataset.tint = p.tint ? "on" : "off"; r.dataset.animations = p.animations === false ? "off" : "on"; r.dataset.sidebar = p.sidebar === "mini" ? "mini" : "full"; r.dataset.text = p.text || "normal"; r.dataset.layout = p.layout || "comfortable";
       } catch (e) {}
     </script>
     <title>Lodestar</title>

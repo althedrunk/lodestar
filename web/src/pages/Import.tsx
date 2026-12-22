@@ -8,7 +8,8 @@ import { ago } from "../format.ts";
 import { useTitle } from "../hooks.ts";
 import * as I from "../icons.tsx";
 import { HistoryPanel } from "../history.tsx";
-import { ImportCard, LookalikeCard } from "../imports.tsx";
+import { HealthPanel, needsHand, useImportHealth } from "../importhealth.tsx";
+import { ImportCard, LookalikeCard, sameQuestion } from "../imports.tsx";
 import { refreshLibrary } from "../library.ts";
 import { Link, albumPath, useLocation } from "../router.tsx";
 import { toast } from "../toast.ts";
@@ -22,23 +23,6 @@ let lastBatch: Batch | null = (() => { try { return JSON.parse(sessionStorage.ge
 function saveBatch(next: Batch | null) {
   lastBatch = next;
   try { if (next) sessionStorage.setItem("lodestar.importBatch", JSON.stringify(next)); else sessionStorage.removeItem("lodestar.importBatch"); } catch { /* private mode */ }
-}
-
-// Imports asking the same thing share one card: same suggestions, or the same problem.
-function sameQuestion(items: Import[]): Import[][] {
-  const groups = new Map<string, Import[]>();
-  for (const i of items) {
-    const key = i.status === "needs-you"
-      ? `n:${i.suggestions.map((s) => s.albumId).sort().join(",")}:${i.album?.id ?? ""}`
-      : `f:${i.note ?? ""}`;
-    // No guesses at all: "Artist - Album - Song" names from one album still belong together.
-    const parts = i.name.split(/\s+-\s+/);
-    if (i.songs?.length) { groups.set(`solo:${i.id}`, [i]); continue; }
-    const empty = i.status === "needs-you" && !i.suggestions.length && !i.album;
-    const at = empty ? (parts.length >= 3 ? `s:${parts.slice(0, 2).join(" - ").toLowerCase()}` : `solo:${i.id}`) : key;
-    groups.set(at, [...(groups.get(at) ?? []), i]);
-  }
-  return [...groups.values()];
 }
 
 const working = (i: Import) => i.status === "importing" || i.status === "checking";
@@ -175,26 +159,33 @@ function WorkingRow({ item }: { item: Import }) {
 
 const RECENT_SHOWN = 8;
 
-// Two kinds of import: music (NZBs) and listening history (for Stats).
+// Two kinds of import, music (NZBs) and listening history (for Stats), and how the music ones went.
 export function ImportPage() {
-  const history = useLocation().pathname.startsWith("/import/history");
-  const tabGlide = useGlide<HTMLElement>(history);
-  useTitle(history ? "Import listening history" : "Import");
+  const path = useLocation().pathname;
+  const tab = path.startsWith("/import/history") ? "history" : path.startsWith("/import/health") ? "health" : "music";
+  const tabGlide = useGlide<HTMLElement>(tab);
+  const imports = useImportHealth();
+  const hand = needsHand(imports.health);
+  useTitle(tab === "history" ? "Import listening history" : tab === "health" ? "Import health" : "Import");
+  const at = (t: typeof tab) => ({ className: tab === t ? "on" : "", "aria-current": tab === t ? "page" as const : undefined });
   return (
     <div className="page import-page">
       <header className="import-head">
         <h1 className="page-title">Import</h1>
         <nav className="import-tabs glide" aria-label="What to import" ref={tabGlide}>
-          <Link to="/import" className={history ? "" : "on"} aria-current={history ? undefined : "page"}><I.Inbox size={16} />Music</Link>
-          <Link to="/import/history" className={history ? "on" : ""} aria-current={history ? "page" : undefined}><I.Clock size={16} />Listening history</Link>
+          <Link to="/import" {...at("music")}><I.Inbox size={16} />Music</Link>
+          <Link to="/import/health" {...at("health")}><I.Activity size={16} />Health{hand > 0 && <b className="tab-count" aria-label={`${hand} need a hand`}>{hand}</b>}</Link>
+          <Link to="/import/history" {...at("history")}><I.Clock size={16} />Listening history</Link>
         </nav>
       </header>
-      <div className="tab-panel" key={history ? "history" : "music"}>{history ? <HistoryPanel /> : <MusicImports />}</div>
+      <div className="tab-panel" key={tab}>
+        {tab === "history" ? <HistoryPanel /> : tab === "health" ? <HealthPanel {...imports} /> : <MusicImports onChanged={() => void imports.load()} />}
+      </div>
     </div>
   );
 }
 
-function MusicImports() {
+function MusicImports({ onChanged }: { onChanged: () => void }) {
   const [items, setItems] = useState<Import[] | null>(null);
   const [lookalikes, setLookalikes] = useState<Lookalike[]>([]);
   const [batch, setBatchState] = useState<Batch | null>(lastBatch);
@@ -237,7 +228,7 @@ function MusicImports() {
     await load();
   }
 
-  const changed = () => { void load(); void refreshLibrary().catch(() => {}); };
+  const changed = () => { void load(); onChanged(); void refreshLibrary().catch(() => {}); };
   // When a batch finishes, the library catches up with the songs it added.
   const finishedBefore = useRef(false);
   const inBatch = new Set(batch?.ids ?? []);
@@ -276,10 +267,11 @@ function MusicImports() {
         </section>
       )}
       {failed.length > 0 && (
-        <section className="import-section">
-          <h2>Didn't work</h2>
-          <div className="import-cards">{sameQuestion(failed).map((g) => <ImportCard key={g[0].id} items={g} onChanged={changed} />)}</div>
-        </section>
+        <Link to="/import/health" className="needs-you-link didnt-work">
+          <span className="recent-dot-warn" aria-hidden />
+          <span>{failed.length === 1 ? "1 import didn't work" : `${failed.length} imports didn't work`}. See why, and try again.</span>
+          <I.Forward size={16} />
+        </Link>
       )}
       {elsewhere.length > 0 && (
         <section className="import-section">

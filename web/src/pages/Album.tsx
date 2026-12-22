@@ -1,5 +1,5 @@
 import { api } from "../api.ts";
-import { Cover, Loading, PlayButton, Problem, Section, Tile, TrackList } from "../components.tsx";
+import { Cover, Loading, PlayButton, Problem, Section, Tile, TrackList, previewOf } from "../components.tsx";
 import { coverAt, friendlyNote, longDuration, plural, qualityLabel, untilText } from "../format.ts";
 import { useLoad, useTitle } from "../hooks.ts";
 import { AddTo, Layers, Shuffle, Star } from "../icons.tsx";
@@ -8,7 +8,7 @@ import { toast } from "../toast.ts";
 import { askPlaylist } from "../playlists.ts";
 import { useCallback, useState } from "react";
 import { latest, refreshLibrary, setAlbumStar, useLibrary } from "../library.ts";
-import { currentOf, playTracks, toggle, usePlayer } from "../player.ts";
+import { currentOf, playPreview, playTracks, toggle, usePlayer } from "../player.ts";
 import { Link, albumPath, artistPath } from "../router.tsx";
 import { ArtistLink } from "../names.tsx";
 
@@ -20,6 +20,7 @@ export function AlbumPage({ id }: { id: string }) {
   const more = useLoad(() => (data?.artistId ? api.artist(data.artistId) : Promise.resolve(null)), [data?.artistId]);
   const playingAlbum = usePlayer((s) => currentOf(s)?.albumId ?? null);
   const playing = usePlayer((s) => s.playing);
+  const previewing = usePlayer((s) => s.preview !== null);
   const [copiesOpen, setCopiesOpen] = useState(false);
   const closeCopies = useCallback(() => setCopiesOpen(false), []);
   const [looking, setLooking] = useState(false);
@@ -33,6 +34,16 @@ export function AlbumPage({ id }: { id: string }) {
   const ready = starred.filter((t) => t.state === "ready");
   const all = starred.length === tracks.length && tracks.length > 0;
   const thisPlaying = playingAlbum === data.id;
+  // With nothing of yours to play here, the big button plays a preview of the first song. A paused
+  // preview doesn't hold the button back from playing the songs you do have.
+  const resume = thisPlaying && (playing || !previewing || !ready.length);
+  const offerPreview = !ready.length && (!thisPlaying || previewing);
+  const playText = thisPlaying && playing ? "Pause" : offerPreview ? "Preview" : "Play";
+  const playAlbum = () => {
+    if (resume) toggle();
+    else if (ready.length) playTracks(ready);
+    else if (tracks[0]) playPreview(previewOf(tracks[0]));
+  };
   const quality = qualityLabel(ready.find((t) => t.quality)?.quality);
   const others = (more.data?.albums ?? [])
     .filter((a) => a.id !== data.id && a.type === "album")
@@ -61,8 +72,8 @@ export function AlbumPage({ id }: { id: string }) {
             <span className="meta">{[kind(data.type), data.year, plural(tracks.length, "song"), longDuration(data.durationS)].filter(Boolean).join(" · ")}</span>
           </div>
           <div className="actions">
-            <PlayButton label={`Play ${data.title}`} disabled={!ready.length && !thisPlaying} playing={thisPlaying && playing}
-              text={thisPlaying && playing ? "Pause" : "Play"} onClick={() => (thisPlaying ? toggle() : playTracks(ready))} />
+            <PlayButton label={`${playText} ${offerPreview && tracks[0] && !thisPlaying ? tracks[0].title : data.title}`} disabled={!tracks.length}
+              playing={thisPlaying && playing} text={playText} onClick={playAlbum} />
             <button type="button" className={`ghost ${all ? "lit" : ""}`} aria-pressed={all} onClick={toggleAlbum}>
               <Star size={16} filled={all} />{all ? "In your stars" : "Star album"}
             </button>
@@ -80,7 +91,7 @@ export function AlbumPage({ id }: { id: string }) {
             </div>
           )}
           <p className="aside-note">
-            {starred.length ? `${starred.length} of ${plural(tracks.length, "song")} in your stars.` : "Star songs you love to add them to your collection."}
+            {starred.length ? `${starred.length} of ${plural(tracks.length, "song")} in your stars.` : "Pick a song to hear 30 seconds of it. Star the ones you love to add them to your collection."}
             {quality ? ` ${quality.long}.` : ""}
             {starred.length > 0 && (
               <button type="button" className="ghost small copies-btn" onClick={() => setCopiesOpen(true)}><Layers size={15} />Copies and quality</button>
@@ -88,7 +99,7 @@ export function AlbumPage({ id }: { id: string }) {
           </p>
         </aside>
         <div className="album-tracks">
-          <TrackList tracks={tracks} albumArtist={data.artist} />
+          <TrackList tracks={tracks} previews albumArtist={data.artist} />
         </div>
       </div>
       {copiesOpen && <CopiesSheet albumId={data.id} title={data.title} artist={data.artist} onClose={closeCopies} onChanged={reload} />}

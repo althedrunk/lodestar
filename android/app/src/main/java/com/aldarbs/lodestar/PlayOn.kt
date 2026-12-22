@@ -180,6 +180,22 @@ class PlayOn(private val api: Api, private val player: PlayerHub, private val sc
         send(buildJsonObject { put("action", "volume"); put("step", if (up) 1 else -1) })
     }
 
+    // The TV's sleep timer: minutes as a number, "song", "album", or null for off.
+    fun setSleep(choice: String?) {
+        guess {
+            it.copy(sleep = when (choice) {
+                null -> null
+                "song", "album" -> com.aldarbs.lodestar.data.RemoteSleep(choice)
+                else -> com.aldarbs.lodestar.data.RemoteSleep("minutes", (choice.toLongOrNull() ?: 0) * 60_000L)
+            })
+        }
+        send(buildJsonObject {
+            put("action", "sleep")
+            val minutes = choice?.toIntOrNull()
+            if (minutes != null) put("sleep", minutes) else put("sleep", choice ?: "off")
+        })
+    }
+
     // Move to a TV: what's playing here carries on there, and this phone goes quiet.
     fun choose(tv: RemotePlayer) {
         picking.value = false

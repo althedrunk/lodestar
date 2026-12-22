@@ -313,7 +313,12 @@ data class RemoteState(
     val playing: Boolean = false, val track: RemoteTrack? = null, val positionMs: Long = 0, val at: Long = 0,
     val shuffle: Boolean = false, val repeat: String = "off", val preview: Boolean = false, val upNext: List<RemoteTrack> = emptyList(),
     val volume: RemoteVolume? = null,
+    val sleep: RemoteSleep? = null,
 )
+
+// The TV's sleep timer: mode is minutes (endsInMs from when the TV said so), song or album.
+@Serializable
+data class RemoteSleep(val mode: String, val endsInMs: Long? = null)
 
 // The TV's volume in its own steps. fixed: it can only be stepped up or down (the sound goes
 // to a TV or amplifier that keeps the level), so there's no level to show.

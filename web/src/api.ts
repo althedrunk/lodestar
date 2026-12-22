@@ -53,6 +53,19 @@ export interface Import {
   note: string | null; at: number; suggestions: ImportSuggestion[];
   album: { id: string; title: string; artist: string; cover: string | null } | null;
   songs: ImportSong[] | null;
+  reason?: Reason | null;
+}
+// Why something failed, in plain words, and whether the same copy could work on another go.
+export interface Reason { kind: string; title: string; detail: string; again: boolean }
+export interface FailedCopy { id: number; release: string; source: string | null; at: number; reason: Reason; technical: string | null; again: boolean }
+export interface HealthAlbum { album: { id: string; title: string; artist: string; cover: string | null }; copies: FailedCopy[]; at: number }
+export interface ImportHealth {
+  stuck: (HealthAlbum & { songs: number; note: string | null; retryAt: number })[];
+  trying: (HealthAlbum & { songs: number; stage: ActivityStage })[];
+  sorted: (HealthAlbum & { plays: boolean })[];
+  imports: Import[]; working: Import[]; added: { id: string; note: string | null }[];
+  worked: number; failed: number; unfound: number;
+  reasons: { kind: string; title: string; count: number }[];
 }
 // A file held back because it runs the same length as a starred song still waiting for one.
 export interface Lookalike {
@@ -143,6 +156,11 @@ export interface Scrobbling {
 
 export interface AppRelease { versionCode: number; versionName: string; size: number; at: number }
 
+// Backups of the server's database (Settings, Backups).
+export type BackupKind = "nightly" | "manual" | "before-restore" | "uploaded";
+export interface Backup { name: string; kind: BackupKind; at: number; size: number; stars: number; listens: number }
+export interface Backups { items: Backup[]; next: number; problem: { at: number; text: string } | null; sameDisk: boolean }
+
 export class SignedOut extends Error {}
 
 export type ConnectionKind = "infinidysk" | "prowlarr";
@@ -200,7 +218,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
-// Sends a file as it is (Spotify's history zip or JSON).
+// Sends a file as it is (Spotify's history zip or JSON, or a backup).
 async function sendRaw<T>(path: string, file: File): Promise<T> {
   const response = await fetch(path, {
     method: "POST", credentials: "same-origin", body: file,
@@ -228,7 +246,7 @@ async function sendFile<T>(path: string, file: File): Promise<T> {
 const seg = (id: string) => id.replace(/[^A-Za-z0-9:-]/g, "");
 
 export const api = {
-  setup: () => call<{ needsAccount: boolean; connected: Record<ConnectionKind, boolean> }>("/api/setup"),
+  setup: () => call<{ needsAccount: boolean; connected: Record<ConnectionKind, boolean>; startedAt?: number }>("/api/setup"),
   connections: () => call<Connections>("/api/connections"),
   history: () => call<History>("/api/history"),
   importSpotify: (file: File) => sendRaw<{ id: number }>("/api/history/spotify", file),
@@ -302,6 +320,9 @@ export const api = {
   uploadLooseNzb: (file: File) => sendFile<{ id: string }>("/api/imports/nzb", file),
   adoptImport: (id: string, albumId: string, tracks?: string[]) =>
     call<unknown>(`/api/imports/${seg(id)}/adopt`, { method: "POST", body: JSON.stringify({ albumId, tracks }) }),
+  importHealth: () => call<ImportHealth>("/api/imports/health"),
+  retryImport: (id: string) => call<{ id: string }>(`/api/imports/${seg(id)}/retry`, { method: "POST" }),
+  retryAlbum: (albumId: string) => call<unknown>(`/api/albums/${seg(albumId)}/retry`, { method: "POST" }),
   ignoreImport: (id: string) => call<unknown>(`/api/imports/${seg(id)}/ignore`, { method: "POST" }),
   removeImport: (id: string) => call<unknown>(`/api/imports/${seg(id)}`, { method: "DELETE" }),
   lookAgain: (albumId: string) => call<unknown>(`/api/albums/${seg(albumId)}/look-again`, { method: "POST" }),
@@ -309,6 +330,11 @@ export const api = {
   startLastfm: (apiKey: string, secret: string) =>
     call<{ url: string }>("/api/scrobbling/lastfm/start", { method: "POST", body: JSON.stringify({ apiKey, secret, origin: location.origin }) }),
   disconnect: (service: "lastfm" | "listenbrainz") => call<Scrobbling>(`/api/scrobbling/${service}`, { method: "DELETE" }),
+  backups: () => call<Backups>("/api/backups"),
+  backUp: () => call<Backup>("/api/backups", { method: "POST" }),
+  uploadBackup: (file: File) => sendRaw<Backup>("/api/backups/upload", file),
+  restoreBackup: (name: string) => call<{ stars: number; listens: number }>(`/api/backups/${encodeURIComponent(name)}/restore`, { method: "POST" }),
+  backupUrl: (name: string) => `/api/backups/${encodeURIComponent(name)}`,
   appLatest: () => call<AppRelease>("/api/app/latest"),
   apkUrl: "/api/app/apk",
   appLink: () => call<{ path: string; lastsMs: number }>("/api/app/link", { method: "POST" }),

@@ -4,7 +4,7 @@ import type { Track } from "./api.ts";
 import { coverAt, duration } from "./format.ts";
 import { AddTo, Bars, Mark, Pause, Play, Star } from "./icons.tsx";
 import { setTrackStar, useLibrary, latest } from "./library.ts";
-import { currentId, playPreview, playTracks, seek, toggle, usePlayer } from "./player.ts";
+import { currentId, playPreview, playTracks, seek, toggle, usePlayer, type PreviewSong } from "./player.ts";
 import { FlacMark } from "./flaccheck.tsx";
 import { askPlaylist } from "./playlists.ts";
 import { AlbumLink, ArtistLink } from "./names.tsx";
@@ -86,11 +86,16 @@ export function AddToButton({ track, className = "" }: { track: Track; className
   );
 }
 
-// A list of songs. Ready songs play from where you click; the rest show where they are.
+// An album's song, as the player wants it for a preview.
+export const previewOf = (t: Track): PreviewSong =>
+  ({ id: t.id, title: t.title, artist: t.artist, artistId: t.artistId, albumId: t.albumId, albumTitle: t.album, cover: t.cover });
+
+// A list of songs. Ready songs play from where you click; the rest show where they are, and
+// with `previews` they play 30 seconds instead.
 // lead and tail add a handle and a button to each row (a playlist's own page); without a tail,
 // songs in your stars offer to go in a playlist.
-export function TrackList({ tracks, showCover = false, showAlbum = false, numbered = true, context, albumArtist, listRef, lead, tail, rowClass }:
-  { tracks: Track[]; showCover?: boolean; showAlbum?: boolean; numbered?: boolean; context?: Track[]; albumArtist?: string;
+export function TrackList({ tracks, showCover = false, showAlbum = false, numbered = true, previews = false, context, albumArtist, listRef, lead, tail, rowClass }:
+  { tracks: Track[]; showCover?: boolean; showAlbum?: boolean; numbered?: boolean; previews?: boolean; context?: Track[]; albumArtist?: string;
     listRef?: Ref<HTMLOListElement>; lead?: (track: Track, index: number) => ReactNode; tail?: (track: Track, index: number) => ReactNode;
     rowClass?: (track: Track) => string }) {
   const library = useLibrary();
@@ -107,12 +112,17 @@ export function TrackList({ tracks, showCover = false, showAlbum = false, number
       {fresh.map((t, i) => {
         const current = t.id === playingId;
         const ready = t.starred && t.state === "ready";
+        const preview = previews && !ready;
         const showDisc = multiDisc && (i === 0 || fresh[i - 1].disc !== t.disc);
-        const play = () => (current ? toggle() : ready && playTracks(queue, t.id));
+        const play = () => {
+          if (current) toggle();
+          else if (ready) playTracks(queue, t.id);
+          else if (preview) playPreview(previewOf(t));
+        };
         return (
           <li key={t.id} className="track-wrap">
             {showDisc && <div className="disc">Disc {t.disc}</div>}
-            <div className={`track ${current ? "current" : ""} ${ready ? "ready" : "unready"} ${rowClass?.(t) ?? ""}`} onDoubleClick={play}>
+            <div className={`track ${current ? "current" : ""} ${ready ? "ready" : "unready"} ${preview ? "can-preview" : ""} ${rowClass?.(t) ?? ""}`} onDoubleClick={play}>
               {lead?.(t, i)}
               <span className="num">
                 {current && isPlaying ? <Bars /> : <span className="n">{numbered ? t.number : i + 1}</span>}
@@ -121,10 +131,17 @@ export function TrackList({ tracks, showCover = false, showAlbum = false, number
                     <Play size={14} />
                   </button>
                 )}
+                {preview && (
+                  <button type="button" className="hover-play" onClick={play} title={current ? undefined : "Play a 30-second preview"}
+                    aria-label={current && isPlaying ? `Pause ${t.title}` : `Preview ${t.title}`}>
+                    {current && isPlaying ? <Pause size={14} /> : <Play size={14} />}
+                  </button>
+                )}
               </span>
               {showCover && <Cover src={t.cover} size={120} className="thumb" />}
               <span className="what">
-                <button type="button" className="title" onClick={play} disabled={!ready && !current}>{t.title}</button>
+                <button type="button" className="title" onClick={play} disabled={!ready && !current && !preview}
+                  title={preview && !current ? "Play a 30-second preview" : undefined}>{t.title}</button>
                 {/* On an album page the band's name under every song says nothing; guests still show. */}
                 {t.artist !== albumArtist && (
                   <span className="sub">

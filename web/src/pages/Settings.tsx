@@ -3,13 +3,14 @@ import { createPortal } from "react-dom";
 import qrcode from "qrcode-generator";
 import { api, type AppRelease, type DiscoverSectionId, type Preferences, type QualityChoice, type Scrobbling } from "../api.ts";
 import { applyEq, applyLevel } from "../audiofx.ts";
+import { BackupSettings } from "../backups.tsx";
 import { ConnectionsSettings } from "../connections.tsx";
 import { FlacSettings } from "../flaccheck.tsx";
 import { Segmented, Switch } from "../components.tsx";
 import { useTitle } from "../hooks.ts";
 import { useGlide } from "../motion.ts";
 import { Grip, Mark } from "../icons.tsx";
-import { ACCENTS, BANDS, PRESETS, resolvedTheme, setPrefs, usePrefs, type Prefs, type ThemeChoice } from "../prefs.ts";
+import { ACCENTS, BANDS, PRESETS, resolvedTheme, setPrefs, usePrefs, type PageLayout, type Prefs, type TextSize, type ThemeChoice } from "../prefs.ts";
 import { useLocation } from "../router.tsx";
 import { toast } from "../toast.ts";
 import { usePhoneLayout } from "../ui.ts";
@@ -24,6 +25,7 @@ const SECTIONS = [
   { id: "flac-check", label: "FLAC check" },
   { id: "connections", label: "Connections" },
   { id: "scrobbling", label: "Scrobbling" },
+  { id: "backups", label: "Backups" },
   { id: "app", label: "App" },
 ];
 
@@ -103,6 +105,11 @@ export function SettingsPage() {
             </Block>
           )}
           {section === "scrobbling" && <ScrobblingSettings />}
+          {section === "backups" && (
+            <Block id="backups" title="Backups" intro="A copy of your stars, listening history and settings, made every night and checked. Your music isn't in it: that streams from Usenet.">
+              <BackupSettings Row={Row} />
+            </Block>
+          )}
           {section === "app" && <AppSettings />}
         </div>
       </div>
@@ -166,6 +173,17 @@ const THEMES: Array<{ value: ThemeChoice; label: string }> = [
   { value: "system", label: "Match system" },
 ];
 
+const TEXT_SIZES: Array<{ value: TextSize; label: string }> = [
+  { value: "smaller", label: "Smaller" },
+  { value: "small", label: "Small" },
+  { value: "normal", label: "Normal" },
+];
+
+const LAYOUTS: Array<{ value: PageLayout; label: string }> = [
+  { value: "comfortable", label: "Comfortable" },
+  { value: "compact", label: "Compact" },
+];
+
 function AppearanceSettings() {
   const prefs = usePrefs();
   const shade = resolvedTheme(prefs);
@@ -182,6 +200,12 @@ function AppearanceSettings() {
           </button>
         ))}
       </div>
+      <Row title="Text size" detail="How big the words are.">
+        <Segmented value={prefs.text} options={TEXT_SIZES} label="Text size" onChange={(text) => setPrefs({ text })} />
+      </Row>
+      <Row title="Layout" detail="Compact fits more on screen: slimmer song rows, smaller covers and one-line stars in the sidebar.">
+        <Segmented value={prefs.layout} options={LAYOUTS} label="Layout" onChange={(layout) => setPrefs({ layout })} />
+      </Row>
       <Row title="Colour" detail={ACCENTS.find((a) => a.key === prefs.accent)?.name}>
         <div className="swatches" role="radiogroup" aria-label="Colour">
           {ACCENTS.map((a) => (

@@ -187,6 +187,8 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
     }
     // Something started from your phone (Play on): show the player.
     LaunchedEffect(Unit) { graph.remote.played.collect { go.player() } }
+    // An album picked from the TV's home screen: show it playing.
+    LaunchedEffect(Unit) { graph.showPlayer.collect { if (it) { go.player(); graph.showPlayer.value = false } } }
     BackHandler(enabled = stack.isNotEmpty() || tab != Tab.Home) {
         if (stack.isNotEmpty()) pop() else tab = Tab.Home
     }

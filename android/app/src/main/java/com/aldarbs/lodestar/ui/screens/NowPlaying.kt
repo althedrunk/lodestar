@@ -186,6 +186,10 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
                 )
                 val tvs by graph.playOn.players.collectAsStateWithLifecycle()
                 if (tvs.isNotEmpty()) IconButton(Icons.Tv, "Play on a TV", { close(); graph.playOn.picking.value = true }, tint = c.soft)
+                val sleep by graph.player.sleep.collectAsStateWithLifecycle()
+                var sleepOpen by remember { mutableStateOf(false) }
+                IconButton(Icons.Moon, sleepLabel(sleep.asSetting()) ?: "Sleep timer", { sleepOpen = true }, tint = if (sleep != null) c.accent else c.soft)
+                if (sleepOpen) SleepSheet(sleep.asSetting(), null, { graph.player.setSleep(sleepFrom(it)) }) { sleepOpen = false }
                 IconButton(Icons.Lyrics, if (lyricsOn) "Hide lyrics" else "Show lyrics", { graph.store.setLyrics(!lyricsOn) }, tint = if (lyricsOn) c.accent else c.soft)
             }
             Spacer(Modifier.height(20.dp))
