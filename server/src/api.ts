@@ -21,6 +21,7 @@ import * as connections from "./connections.ts";
 import { HistoryError, historyTotals, importLastfm, importListenBrainz, importSpotify, listHistoryImports, recordOwnPlay, removeHistoryImport } from "./history.ts";
 import { stats } from "./stats.ts";
 import { lyricsFor } from "./lyrics.ts";
+import * as playlists from "./playlists.ts";
 import * as remote from "./remote.ts";
 import { radio } from "./radio.ts";
 import { spotlights } from "./spotlight.ts";
@@ -109,6 +110,7 @@ app.use("*", async (c, next) => {
 
 app.onError((error, c) => {
   if (error instanceof CopyError) return c.json({ error: error.message }, error.status);
+  if (error instanceof playlists.PlaylistError) return c.json({ error: error.message }, error.status);
   if (error instanceof HistoryError) return c.json({ error: error.message }, 400);
   log.warn(`${c.req.method} ${c.req.path}: ${message(error)}`);
   return c.json({ error: message(error) }, 500);
@@ -508,6 +510,15 @@ app.get("/api/library", (c) => {
   });
   return c.json({ tracks, importsNeedingYou: importsNeedingYou() });
 });
+
+// Playlists made from your stars. They list song ids; /api/library has the songs themselves.
+app.get("/api/playlists", (c) => c.json({ playlists: playlists.listPlaylists() }));
+app.post("/api/playlists", async (c) => c.json(playlists.createPlaylist(await c.req.json().catch(() => ({})))));
+app.patch("/api/playlists/:id", async (c) => c.json(playlists.changePlaylist(Number(c.req.param("id")), await c.req.json().catch(() => ({})))));
+app.delete("/api/playlists/:id", (c) => { playlists.deletePlaylist(Number(c.req.param("id"))); return c.json({ ok: true }); });
+app.post("/api/playlists/:id/restore", (c) => c.json(playlists.restorePlaylist(Number(c.req.param("id")))));
+app.post("/api/playlists/:id/songs", async (c) => c.json(playlists.addSongs(Number(c.req.param("id")), await c.req.json().catch(() => ({})))));
+app.delete("/api/playlists/:id/songs/:track", (c) => c.json(playlists.removeSong(Number(c.req.param("id")), deezer.dzId(c.req.param("track")))));
 
 // Artwork comes through here so the browser only ever talks to Lodestar. Covers were
 // sometimes missing when a browser or extension blocked Deezer's image server directly.

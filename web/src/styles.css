@@ -89,7 +89,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: -0.0
 .tabs.big { padding: 0; gap: 26px; font-size: 15px; border-bottom: 1px solid var(--line); margin-top: -8px; }
 .tabs.big button { padding-bottom: 10px; margin-bottom: -1px; }
 .tabs.big button { white-space: nowrap; flex: none; }
-@media (max-width: 600px) { .tabs.big { gap: 20px; } }
+@media (max-width: 600px) { .tabs.big { gap: 20px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); } .tabs.big button { margin-bottom: 0; } }
 .li-list { display: flex; flex-direction: column; gap: 2px; margin-top: -4px; }
 .li { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 10px; transition: background 0.15s; }
 .li:hover { background: rgb(var(--fg-rgb) / 0.05); }
@@ -1255,3 +1255,62 @@ a.li-title, .chart-text .stretch, .st-item-text .stretch, .job-text .stretch, .m
 .rc-marks strong { font-size: 18px; }
 .rc-marks span { font-size: 15px; color: var(--soft); }
 @media (prefers-reduced-motion: reduce) { .rc-card, .rc-list li { animation: none; } }
+
+/* ---------- Playlists ---------- */
+.add-to { flex: none; width: 36px; height: 36px; color: var(--dim); }
+.track .add-to { opacity: 0; transition: opacity 0.15s, color 0.15s, background 0.15s; }
+.track:hover .add-to, .track:focus-within .add-to, .add-to:focus-visible { opacity: 1; }
+@media (hover: none) { .track .add-to { opacity: 1; } }
+/* On a phone's narrow rows the title needs the room; the full-screen player has the button. */
+@media (max-width: 860px) { .track .add-to { display: none; } }
+.icon.add-to.big { width: 48px; height: 48px; color: var(--muted); }
+.cover.mosaic { display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; }
+.cover.mosaic .cover, .tile:hover .cover.mosaic .cover { width: 100%; height: 100%; margin: 0; border-radius: 0; box-shadow: none; transform: none; filter: none; }
+.pl-lede { margin-top: -8px; }
+.pl-new { width: 100%; padding: 0; border: 0; background: none; text-align: left; }
+.pl-new .cover { color: var(--muted); border: 1px dashed var(--line-strong); background: rgb(var(--fg-rgb) / 0.03); box-shadow: none; }
+.pl-new:hover .cover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.pl-head { display: flex; align-items: flex-end; gap: 32px; }
+.pl-head > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.pl-head h1 { font-size: clamp(34px, 4.6vw, 60px); line-height: 1.04; overflow-wrap: anywhere; }
+.pl-head .actions { margin-top: 14px; }
+.pl-head .pl-cover { flex: none; width: 212px; border-radius: 10px; box-shadow: 0 24px 50px -16px rgb(0 0 0 / calc(0.85 * var(--shadow))); }
+.ghost.pl-quiet { padding: 0 12px; border-color: transparent; background: none; color: var(--muted); }
+.ghost.pl-quiet:hover:not(:disabled) { color: var(--ink); border-color: transparent; background: rgb(var(--fg-rgb) / 0.06); }
+.playlist-page .tracks { user-select: none; }
+/* Moving a row would otherwise start its fade-in again. */
+.playlist-page .tracks > li { animation: none; }
+.playlist-page .track { padding-left: 2px; gap: 14px; }
+.playlist-page .track.dragging { background: rgb(var(--fg-rgb) / 0.08); }
+.track.dragging .grip { cursor: grabbing; color: var(--accent); }
+.pl-out { width: 36px; height: 36px; color: var(--dim); }
+@media (max-width: 860px) {
+  .pl-head { flex-direction: column; align-items: flex-start; gap: 20px; }
+  .pl-head > div { width: 100%; }
+  .pl-head .pl-cover { width: 168px; }
+  .playlist-page .track { gap: 8px; }
+  .playlist-page .num, .playlist-page .time { display: none; }
+}
+/* Above the full-screen player, which can open it. */
+.pl-layer { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / calc(0.5 * var(--shadow))); animation: fade-in 0.2s ease; }
+.pl-box { width: min(420px, 100%); max-height: min(640px, calc(100dvh - 32px)); display: flex; flex-direction: column; gap: 10px; padding: 20px 14px 14px; border-radius: 20px; border: 1px solid rgb(var(--fg-rgb) / 0.08); background: var(--surface); box-shadow: 0 30px 80px -20px rgb(0 0 0 / calc(0.9 * var(--shadow))); outline: none; animation: rise 0.22s ease-out; }
+.pl-box header { display: flex; justify-content: space-between; gap: 12px; padding: 0 2px 6px 8px; }
+.pl-box header > div { min-width: 0; }
+.pl-box h2 { font-size: 22px; letter-spacing: -0.03em; }
+.pl-box header p { margin: 4px 0 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-form { display: flex; gap: 8px; padding: 0 8px 8px; }
+.pl-form input { flex: 1; min-width: 0; height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: rgb(var(--fg-rgb) / 0.04); color: var(--ink); font: inherit; font-size: 16px; outline: none; }
+.pl-form input:focus { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.pl-form .play-big { padding: 0 20px; }
+.pl-rows { display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: thin; }
+.pl-rows.flat { overflow: visible; margin: 0 -8px; }
+.pl-row { flex: none; width: 100%; display: flex; align-items: center; gap: 12px; padding: 7px 8px; border: 0; border-radius: 10px; background: none; text-align: left; }
+.pl-row:hover { background: rgb(var(--fg-rgb) / 0.05); }
+.pl-row:focus-visible { outline-offset: -2px; }
+.pl-row > .cover { flex: none; width: 44px; height: 44px; border-radius: 4px; color: var(--soft); }
+.pl-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pl-row-text strong { font-weight: 500; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-row-text > span { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-tick { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; border: 1.5px solid var(--line-strong); }
+.pl-row.on .pl-tick { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.library-search.pl-search { max-width: none; margin: 14px 0 10px; }

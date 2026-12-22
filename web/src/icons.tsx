@@ -71,4 +71,7 @@ export const Compass = ({ size = 20, ...r }: P) => (
 export const Grip = ({ size = 18, ...r }: P) => (
   <svg {...solid(size, r)}>{[7, 12, 17].flatMap((y) => [9, 15].map((x) => <circle key={`${x}${y}`} cx={x} cy={y} r="1.5" />))}</svg>
 );
+export const AddTo = ({ size = 18, ...r }: P) => <svg {...line(size, r)}><path d="M4 6h13M4 11h13M4 16h7M17.5 14v7M14 17.5h7" /></svg>;
+export const Playlist = ({ size = 20, ...r }: P) => <svg {...line(size, r)}><path d="M4 6h16M4 11h10M4 16h7" /><circle cx="15.5" cy="17.5" r="2.5" /><path d="M18 17.5V10l3 1" /></svg>;
+export const Plus = ({ size = 18, ...r }: P) => <svg {...line(size, { strokeWidth: 2, ...r })}><path d="M12 5v14M5 12h14" /></svg>;
 export const Close = ({ size = 18, ...r }: P) => <svg {...line(size, { strokeWidth: 2, ...r })}><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg>;

@@ -110,7 +110,7 @@ DATA_DIR=/path/to/lodestar/data scripts/publish-apk.sh android-v0.1.0  # a relea
 ## Good to know
 
 - **Streaming only.** Lodestar never downloads and unpacks releases. Releases InfiniDysk can't stream (compressed RAR archives, or ones with missing articles) are skipped, and Lodestar tries the next one.
-- **Your library is your stars.** There are no playlists to manage: what you've starred is what you have.
+- **Your library is your stars.** What you've starred is what you have. Playlists are there if you want them, made from your starred songs in any order you like.
 - **One account per server** for now.
 
 ## More

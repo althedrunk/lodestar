@@ -31,6 +31,12 @@ Sign-in: the first visit creates the only account (`POST /api/register`); sign-u
 | `POST /api/tracks/:id/now-playing` | tell scrobbling services what's playing |
 | `POST /api/tracks/:id/played` | count a listen and scrobble it (sent at half the song, or four minutes) |
 | `GET /api/library` | your starred songs: `ready`, `finding` (with its current `stage`) or `not-found` |
+| `GET /api/playlists` | your playlists, last changed first: `{ playlists: [{ id, name, createdAt, updatedAt, trackIds }] }`. Only starred songs show; an unstarred one keeps its place for when it's starred again |
+| `POST /api/playlists` | make one: `{ name, trackIds? }` (starred songs only; others are left out) |
+| `PATCH /api/playlists/:id` | `{ name?, trackIds? }`: rename it, or put its songs in this order (any left out go after) |
+| `DELETE /api/playlists/:id` | delete it; `POST /api/playlists/:id/restore` brings it back within a day |
+| `POST /api/playlists/:id/songs` | add starred songs: `{ trackIds, at? }`, at the end or before song number `at` (from 0). Replies with the playlist and how many were `added` |
+| `DELETE /api/playlists/:id/songs/:track` | take a song out; replies with the playlist |
 | `GET /api/albums/:id/copies` | every copy found for an album (`?fresh=1` searches again), with the one in use, failed and blocked ones |
 | `POST /api/albums/:id/copies/:copy/use` | use that copy instead (lets the current one go); `.../block` blocks it, `DELETE .../block` unblocks |
 | `POST /api/albums/:id/nzb` | your own NZB for an album (file as the body, name in `X-Filename`); once it's in, the starred songs it holds take over from the copy you had |

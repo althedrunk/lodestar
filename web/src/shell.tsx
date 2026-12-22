@@ -3,7 +3,9 @@ import { useGlide } from "./motion.ts";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api.ts";
 import { ActivityPanel } from "./activity.tsx";
-import { Cover, SeekBar } from "./components.tsx";
+import { AddToButton, Cover, SeekBar } from "./components.tsx";
+import { PlaylistCover } from "./playlistui.tsx";
+import { songsOf, usePlaylists } from "./playlists.ts";
 import { duration, plural, qualityLabel } from "./format.ts";
 import { QualityBadge } from "./flaccheck.tsx";
 import * as I from "./icons.tsx";
@@ -12,7 +14,7 @@ import { setPrefs, usePrefs } from "./prefs.ts";
 import {
   currentOf, cycleRepeat, next, previous, setVolume, toggle, toggleMute, toggleShuffle, usePlayer,
 } from "./player.ts";
-import { Link, albumPath, artistPath, navigate, useLocation } from "./router.tsx";
+import { Link, albumPath, artistPath, navigate, playlistPath, useLocation } from "./router.tsx";
 import { albumGroups, artistGroups, mixedItems } from "./stars.ts";
 import { dismissToast, useToasts } from "./toast.ts";
 import { useUser } from "./user.ts";
@@ -24,6 +26,7 @@ type Filter = "All" | "Songs" | "Albums" | "Artists";
 export function Sidebar() {
   const { pathname } = useLocation();
   const library = useLibrary();
+  const { playlists } = usePlaylists();
   const playingAlbum = usePlayer((s) => currentOf(s)?.albumId ?? null);
   const playingTrack = usePlayer((s) => currentOf(s)?.id ?? null);
   const [filter, setFilter] = useState<Filter>("All");
@@ -94,7 +97,18 @@ export function Sidebar() {
         <div className="li-list" key={filter}>
           {library.loaded && !starred.length
             ? <p className="hint">Star songs and albums you love and they'll gather here.</p>
-            : list}
+            : <>
+              {filter === "All" && playlists.map((p) => {
+                const songs = songsOf(p, library);
+                return (
+                  <Link key={`p${p.id}`} to={playlistPath(p.id)} className="li" title={mini ? p.name : undefined}>
+                    <PlaylistCover songs={songs} size={120} />
+                    <span className="li-text"><span className="li-title">{p.name}</span><span className="li-sub">Playlist · {plural(songs.length, "song")}</span></span>
+                  </Link>
+                );
+              })}
+              {list}
+            </>}
         </div>
       </div>
     </nav>
@@ -216,6 +230,7 @@ export function PlayerBar() {
             onClick={() => void setTrackStar(track.id, !starred, starred ? undefined : track.title).catch(() => {})}>
             <I.Star filled={starred} />
           </button>
+          {starred && <AddToButton track={track} className="desktop-only always" />}
         </div>
         <div className="controls">
           <button type="button" className={`icon ${shuffle ? "lit" : ""} desktop-only`} aria-pressed={shuffle} aria-label="Shuffle" onClick={toggleShuffle}><I.Shuffle /></button>

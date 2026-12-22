@@ -130,6 +130,9 @@ export interface Home {
   onRepeat: Track[];
 }
 
+// A playlist made from your stars: its songs' ids, in order. The library has the songs.
+export interface Playlist { id: number; name: string; createdAt: number; updatedAt: number; trackIds: string[] }
+
 export interface User { name: string; username: string }
 
 export interface Scrobbling {
@@ -270,6 +273,15 @@ export const api = {
   changePassword: (current: string, next: string) =>
     call<{ ok: boolean; signedOut: number }>("/api/me/password", { method: "POST", body: JSON.stringify({ current, next }) }),
   signOutOthers: () => call<{ signedOut: number }>("/api/me/sign-out-others", { method: "POST" }),
+  playlists: () => call<{ playlists: Playlist[] }>("/api/playlists"),
+  createPlaylist: (name: string, trackIds: string[]) => call<Playlist>("/api/playlists", { method: "POST", body: JSON.stringify({ name, trackIds }) }),
+  changePlaylist: (id: number, patch: { name?: string; trackIds?: string[] }) =>
+    call<Playlist>(`/api/playlists/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deletePlaylist: (id: number) => call<unknown>(`/api/playlists/${id}`, { method: "DELETE" }),
+  restorePlaylist: (id: number) => call<Playlist>(`/api/playlists/${id}/restore`, { method: "POST" }),
+  addToPlaylist: (id: number, trackIds: string[], at?: number) =>
+    call<Playlist & { added: number }>(`/api/playlists/${id}/songs`, { method: "POST", body: JSON.stringify({ trackIds, at }) }),
+  removeFromPlaylist: (id: number, trackId: string) => call<Playlist>(`/api/playlists/${id}/songs/${seg(trackId)}`, { method: "DELETE" }),
   scrobbling: () => call<Scrobbling>("/api/scrobbling"),
   activity: () => call<Activity>("/api/activity"),
   preferences: () => call<Preferences>("/api/preferences"),

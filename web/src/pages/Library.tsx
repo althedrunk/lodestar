@@ -6,32 +6,24 @@ import { Shuffle } from "../icons.tsx";
 import { useLibrary } from "../library.ts";
 import { playTracks } from "../player.ts";
 import { Link, albumPath, artistPath, navigate, useLocation } from "../router.tsx";
-import { albumGroups, artistGroups } from "../stars.ts";
+import { albumGroups, artistGroups, matches, searchWords } from "../stars.ts";
 import { MissingList } from "../missing.tsx";
+import { PlaylistGrid } from "../playlistui.tsx";
 import { LowerQualityList, needsBetter } from "../lowquality.tsx";
 import { useState } from "react";
 import { Close, Search } from "../icons.tsx";
-import type { Track } from "../api.ts";
 import { ArtistAnd, ArtistLink } from "../names.tsx";
 
-const TABS = ["Songs", "Albums", "Artists", "Missing", "Quality"] as const;
+const TABS = ["Songs", "Albums", "Artists", "Playlists", "Missing", "Quality"] as const;
 type Tab = (typeof TABS)[number];
 const slug = (t: Tab) => t.toLowerCase().replace(/ /g, "-");
-
-// Searching your stars: every word has to appear in the song, artist or album name, ignoring
-// case and accents, so "beyonce halo" finds "Halo" by Beyoncé.
-const plain = (text: string) => text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-function matches(t: Track, words: string[]) {
-  const hay = plain(`${t.title} ${t.artist} ${t.album ?? ""}`);
-  return words.every((w) => hay.includes(w));
-}
 
 export function LibraryPage() {
   useTitle("Your stars");
   const library = useLibrary();
   const asked = useLocation().searchParams.get("show");
   const tab: Tab = TABS.find((t) => slug(t) === asked) ?? "Songs";
-  const tabGlide = useGlide<HTMLDivElement>(tab);
+  const tabGlide = useGlide<HTMLDivElement>(`${tab}|${library.loaded}`);
   const [query, setQuery] = useState("");
   if (!library.loaded) return <Loading />;
 
@@ -39,7 +31,7 @@ export function LibraryPage() {
   const ready = all.filter((t) => t.state === "ready");
   const missing = all.length - ready.length;
   const lower = needsBetter(all).length;
-  const words = plain(query).split(/\s+/).filter(Boolean);
+  const words = searchWords(query);
   const starred = words.length ? all.filter((t) => matches(t, words)) : all;
 
   return (
@@ -65,7 +57,7 @@ export function LibraryPage() {
           </button>
         ))}
       </div>
-      {all.length > 0 && (
+      {all.length > 0 && tab !== "Playlists" && (
         <label className="library-search">
           <Search size={17} />
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search your stars"
@@ -75,7 +67,8 @@ export function LibraryPage() {
         </label>
       )}
       {!all.length && <p className="lede">Nothing here yet. Search for music you love and tap the star.</p>}
-      {all.length > 0 && words.length > 0 && !starred.length && <p className="lede">Nothing in your stars matches “{query.trim()}”.</p>}
+      {tab === "Playlists" && all.length > 0 && <PlaylistGrid />}
+      {all.length > 0 && tab !== "Playlists" && words.length > 0 && !starred.length && <p className="lede">Nothing in your stars matches “{query.trim()}”.</p>}
       {tab === "Missing" && starred.length > 0 && <MissingList starred={starred} />}
       {tab === "Quality" && starred.length > 0 && <LowerQualityList starred={starred} />}
       {tab === "Songs" && starred.length > 0 && <TrackList tracks={starred} showCover showAlbum numbered={false} />}

@@ -24,6 +24,10 @@ Files are matched to songs on title, track number and running time. A few things
 - **Catalogue mistakes.** When a song you starred is still missing and the release holds a file nobody claimed that runs the same length, Lodestar keeps that file and asks on the Import page whether it's the song.
 - **One album listed twice** in the catalogue is treated as one choice.
 
+## Playlists
+
+A playlist is a list of songs from your stars, in an order you choose. It never holds anything else, so every song in one is yours to play. Unstar a song and it leaves its playlists too, but its place is kept: Undo, or starring it again later, puts it back where it was. The website and both apps show the same playlists.
+
 ## Your own NZBs
 
 NZBs dropped on the Import page, or added to the `lodestar` category in InfiniDysk, are picked up within a minute. Lodestar reads the files' tags, works out the album and keeps the songs you've starred from it (all of them if you haven't starred any). If it holds some starred songs and some not, it asks which to keep. If it isn't sure which album it is, it asks with its best guesses and a search box. Imports add up: one-song NZBs for the same album each fill their own song.
@@ -36,6 +40,7 @@ NZBs dropped on the Import page, or added to the `lodestar` category in InfiniDy
   - `infinidysk.ts`: InfiniDysk's download client and file APIs, all in one place.
   - `worker.ts`: turns stars into playable files.
   - `imports.ts`, `lookalikes.ts`: your own NZBs.
+  - `playlists.ts`: playlists made from your stars.
   - `history.ts`, `stats.ts`, `scrobble.ts`: listening history, Stats and scrobbling.
 - **`web/`**: the website and web player (React, Vite, TypeScript), built to static files that the server serves. One container, one address.
 - **`android/`**: the Android app (Kotlin, Jetpack Compose, Media3). It matches the website's design and adds background play, lock-screen and notification controls, Bluetooth, downloads to the phone and Android Auto. It updates itself from your own server.
