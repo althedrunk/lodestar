@@ -8,6 +8,7 @@ import { useTitle } from "../hooks.ts";
 import * as I from "../icons.tsx";
 import { Link, albumPath, artistPath } from "../router.tsx";
 import { ArtistLink } from "../names.tsx";
+import { Recap, milestoneText } from "../recap.tsx";
 
 const n = (v: number) => v.toLocaleString("en-GB");
 const listens = (v: number) => `${n(v)} ${v === 1 ? "listen" : "listens"}`;
@@ -97,6 +98,7 @@ export function StatsPage() {
   const [data, setData] = useState<Stats | null>(null);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [recap, setRecap] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -169,6 +171,9 @@ export function StatsPage() {
             <div><dt>Songs</dt><dd>{n(t.songs)}</dd></div>
             <div><dt>Days with music</dt><dd>{n(f.daysListened ?? 0)}</dd></div>
           </dl>
+          {/^\d{4}$/.test(data.period) && t.listens >= 50 && (
+            <button type="button" className="play-big small st-recap" onClick={() => setRecap(true)}><I.Play size={14} />Your {data.period} in review</button>
+          )}
         </div>
         {top && (
           <Link to={top.id ? artistPath(top.id) : `/search?q=${encodeURIComponent(top.name)}`} className="st-top-artist">
@@ -256,6 +261,10 @@ export function StatsPage() {
             {f.first && (
               <li><strong>First listen</strong><span>“{f.first.title}” by <ArtistLink name={f.first.artist} />, on {shortDay(new Date(f.first.at).toISOString().slice(0, 10))}.</span></li>
             )}
+            {(f.milestones ?? []).map((m) => {
+              const x = milestoneText(m);
+              return <li key={`${m.kind}${m.n}${m.artist}`}><strong>{x.head}</strong><span>{x.body}</span></li>;
+            })}
             {f.daysListened != null && f.daysListened > 1 && (
               <li><strong>{n(Math.round(t.listens / f.daysListened))} a day</strong><span>Songs on a day you listen to music.</span></li>
             )}
@@ -263,6 +272,7 @@ export function StatsPage() {
         </section>
       </div>
 
+      {recap && <Recap data={data} year={data.period} onClose={() => setRecap(false)} />}
       <footer className="st-foot">
         <span>From {sources.map(([s, v]) => `${SOURCE_NAME[s] ?? s} (${n(v)})`).join(", ")}.</span>
         {t.estimated && <span>Last.fm and ListenBrainz don't say how long a song played, so time is estimated at about 3½ minutes a listen.</span>}

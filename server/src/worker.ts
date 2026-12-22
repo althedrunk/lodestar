@@ -149,9 +149,12 @@ async function startGrab(albumId: string): Promise<void> {
      WHERE t.album_id = ? AND s.removed_at IS NULL`, albumId,
   )?.at ?? 0;
   const grabs = all<GrabRow>("SELECT * FROM grabs WHERE album_id = ? ORDER BY id DESC", albumId);
-  const usedUp = new Set(grabs
-    .filter((g) => (g.status === "failed" && now() - g.updated_at < 7 * 24 * 3600 * 1000) || (g.status === "done" && g.updated_at >= newestStar))
-    .map((g) => g.guid));
+  const usedUpGrabs = grabs
+    .filter((g) => (g.status === "failed" && now() - g.updated_at < 7 * 24 * 3600 * 1000) || (g.status === "done" && g.updated_at >= newestStar));
+  const usedUp = new Set(usedUpGrabs.map((g) => g.guid));
+  // The same release posted on another indexer holds the same files. (A failed download
+  // may just be that indexer's copy, so only releases that came through count.)
+  const usedUpNames = new Set(usedUpGrabs.filter((g) => g.status === "done").map((g) => g.release.toLowerCase()));
   const blocked = new Set(all<{ guid: string }>("SELECT guid FROM blocklist").map((r) => r.guid));
   const choice = qualityChoice();
   // Only songs wanting a better copy (the FLAC check flagged them): only real FLACs will do,
@@ -183,7 +186,7 @@ async function startGrab(albumId: string): Promise<void> {
   const flagged = grabs.filter((g) => flaggedGrabs.has(g.id));
   const flaggedGuids = new Set(flagged.map((g) => g.guid));
   const flaggedNames = new Set(flagged.map((g) => g.release.toLowerCase()));
-  const untried = (c: Candidate) => !usedUp.has(c.guid) && !blocked.has(c.guid) && !flaggedGuids.has(c.guid) && !flaggedNames.has(c.release.toLowerCase());
+  const untried = (c: Candidate) => !usedUp.has(c.guid) && !usedUpNames.has(c.release.toLowerCase()) && !blocked.has(c.guid) && !flaggedGuids.has(c.guid) && !flaggedNames.has(c.release.toLowerCase());
   const wantedKind: QualityChoice = onlyBetter ? "lossless" : choice;
   let fromSearch = false;
   if (!next) {
@@ -288,6 +291,12 @@ function fail(grabId: number, error: string) {
   }
 }
 
+// The songs themselves packed compressed can't be streamed, whatever is blocked: says so plainly.
+function packedSongs(failMessage: string | null | undefined): string | null {
+  const packed = dysk.compressedFile(failMessage);
+  return packed && !packed.extra ? `${packed.name} is compressed inside its archive, and only uncompressed files can be streamed` : null;
+}
+
 // Follows one import in InfiniDysk to the end.
 async function checkGrab(grab: GrabRow): Promise<void> {
   if (!grab.nzo_id) return fail(grab.id, "Never reached InfiniDysk");
@@ -305,8 +314,18 @@ async function checkGrab(grab: GrabRow): Promise<void> {
   const slot = await dysk.historySlot(grab.nzo_id);
   if (!slot) return fail(grab.id, "The import left InfiniDysk");
   if (slot.status !== "Completed") {
+    // A compressed rip log or cue sheet: InfiniDysk is told to leave those out and goes again.
+    const again = await dysk.retryWithoutExtras(grab.nzo_id, slot.fail_message,
+      (id) => run("UPDATE grabs SET nzo_id = ?, created_at = ?, updated_at = ? WHERE id = ?", id, now(), now(), grab.id))
+      .catch((e) => { log.warn(`Couldn't retry "${grab.release}" without its extras: ${message(e)}`); return null; });
+    if (again) {
+      log.info(`"${grab.release}": ${again.file} was compressed; InfiniDysk now skips ${again.added.join(", ") || "it"}, importing again (${again.id})`);
+      note(grab.album_id, "info", `${again.file} in it was compressed, so InfiniDysk now leaves out files like that. Trying it again`);
+      setStage(grab.album_id, "importing", { progress: null });
+      return;
+    }
     await dysk.forgetHistory(grab.nzo_id).catch(() => {});
-    return fail(grab.id, `InfiniDysk: ${slot.fail_message || slot.status || "failed"}`);
+    return fail(grab.id, `InfiniDysk: ${packedSongs(slot.fail_message) ?? (slot.fail_message || slot.status || "failed")}`);
   }
   const dir = dysk.contentDir(slot);
   if (!dir) return fail(grab.id, "InfiniDysk reported no folder");

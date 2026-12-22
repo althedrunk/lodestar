@@ -70,11 +70,16 @@ import com.aldarbs.lodestar.ui.Cover
 import com.aldarbs.lodestar.ui.Go
 import com.aldarbs.lodestar.ui.Glow
 import com.aldarbs.lodestar.ui.IconButton
+import com.aldarbs.lodestar.data.Lyrics
 import com.aldarbs.lodestar.data.Track
 import com.aldarbs.lodestar.ui.Icons
 import com.aldarbs.lodestar.ui.Ls
 import com.aldarbs.lodestar.ui.StarButton
 import com.aldarbs.lodestar.ui.Type
+import com.aldarbs.lodestar.ui.Spectrum
+import com.aldarbs.lodestar.ui.rememberSpectrum
+import com.aldarbs.lodestar.ui.Aurora
+import com.aldarbs.lodestar.ui.SpectrumBars
 import com.aldarbs.lodestar.ui.duration
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -102,6 +107,7 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val style by graph.store.visualiser.collectAsStateWithLifecycle()
+    val lyricsOn by graph.store.lyrics.collectAsStateWithLifecycle()
     val spectrum = rememberSpectrum(graph.player.levels, active = style != "off")
 
     // The cover's colours wash the whole screen, as on the website's full-screen player.
@@ -177,10 +183,13 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
                     style = Type.small, color = c.soft, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f).clickable(enabled = !ui.preview && track.albumId.isNotEmpty()) { close(); go.album(track.albumId) },
                 )
-                Spacer(Modifier.width(40.dp))
+                val tvs by graph.playOn.players.collectAsStateWithLifecycle()
+                if (tvs.isNotEmpty()) IconButton(Icons.Tv, "Play on a TV", { close(); graph.playOn.picking.value = true }, tint = c.soft)
+                IconButton(Icons.Lyrics, if (lyricsOn) "Hide lyrics" else "Show lyrics", { graph.store.setLyrics(!lyricsOn) }, tint = if (lyricsOn) c.accent else c.soft)
             }
             Spacer(Modifier.height(20.dp))
-            SwipeArtwork(
+            if (lyricsOn) LyricsBox(graph, track, Modifier.fillMaxWidth().height(maxWidth - 32.dp).padding(horizontal = 28.dp))
+            else SwipeArtwork(
                 cover = track.cover,
                 trackId = track.id,
                 offsetX = artworkDragX,
@@ -253,6 +262,54 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
             }
         }
     }
+    }
+}
+
+// The words, with the line being sung lit and kept in the middle. Lyrics without timings scroll
+// gently through the song instead.
+// position: where the song is, by default this phone's player (the TV's when it's the remote).
+@Composable
+internal fun LyricsBox(graph: Graph, track: Track, modifier: Modifier, position: () -> Long = { graph.player.exo.currentPosition }) {
+    val c = Ls.colors
+    var lyrics by remember(track.id) { mutableStateOf<Lyrics?>(null) }
+    var state by remember(track.id) { mutableStateOf("busy") }
+    LaunchedEffect(track.id) {
+        state = try { lyrics = graph.api.lyrics(track); "done" } catch (e: com.aldarbs.lodestar.data.ApiError) { "failed" }
+    }
+    var at by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(track.id) {
+        while (true) { at = position(); kotlinx.coroutines.delay(100) }
+    }
+    val synced = lyrics?.synced
+    val lines = remember(lyrics) { synced?.map { it.text } ?: lyrics?.plain?.lines() ?: emptyList() }
+    val current = if (synced != null) synced.indexOfLast { it.at <= at + 300 } else -1
+    val length = (track.durationS ?: 0) * 1000L
+    val list = rememberLazyListState()
+    LaunchedEffect(current) { if (synced != null && current >= 0) list.animateScrollToItem(current, -120) }
+    LaunchedEffect(lines.size, at / 2000) {
+        if (synced == null && lines.isNotEmpty() && length > 0) list.animateScrollToItem(((at.toFloat() / length) * lines.size).toInt().coerceIn(0, lines.lastIndex), -120)
+    }
+    Box(modifier) {
+        val message = when {
+            state == "busy" -> "Finding the lyrics…"
+            state == "failed" -> "Couldn't get the lyrics just now."
+            lines.isEmpty() -> if (lyrics?.instrumental == true) "Instrumental" else "No lyrics found for this song."
+            else -> null
+        }
+        if (message != null) {
+            Text(message, style = Type.heading.copy(fontSize = 20.sp), color = c.muted, modifier = Modifier.align(Alignment.CenterStart))
+            return@Box
+        }
+        LazyColumn(state = list, userScrollEnabled = synced == null, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 120.dp)) {
+            items(lines.size) { i ->
+                Text(
+                    lines[i].ifBlank { "♪" },
+                    style = Type.heading.copy(fontSize = if (i == current) 24.sp else 21.sp, lineHeight = 29.sp, letterSpacing = (-0.4).sp),
+                    color = when { synced == null -> c.soft; i == current -> c.ink; i < current -> c.faint; else -> c.muted },
+                    modifier = Modifier.padding(vertical = 5.dp),
+                )
+            }
+        }
     }
 }
 
@@ -334,137 +391,9 @@ private fun SwipeArtwork(
     )
 }
 
-// The music right now, eased for drawing: one level per band from low to high, taken from
-// the player's own audio (AudioLevels, no microphone). Levels rise quickly and fall slowly
-// so the picture breathes rather than flickers. `bass` feeds the Halo's glow.
-private class Spectrum {
-    val level = FloatArray(AudioLevels.BANDS)
-    var frame by mutableLongStateOf(0L)
-    var bass by mutableFloatStateOf(0f)
-    // How loud the music is overall, eased, for the Halo.
-    var energy by mutableFloatStateOf(0f)
-    // The bass's recent level, for spotting kicks.
-    var bassUsual = 0f
-}
-
-@Composable
-private fun rememberSpectrum(levels: AudioLevels, active: Boolean): Spectrum {
-    val spectrum = remember { Spectrum() }
-    LaunchedEffect(levels, active) {
-        // Off: nothing to draw, so don't run every frame.
-        if (!active) {
-            spectrum.level.fill(0f)
-            spectrum.bass = 0f
-            spectrum.energy = 0f
-            return@LaunchedEffect
-        }
-        while (true) {
-            withFrameNanos { now ->
-                // Android plays audio about a quarter of a second after it's analysed.
-                val target = levels.at(now - 230_000_000L)
-                var moving = false
-                var bassNow = 0f
-                for (i in spectrum.level.indices) {
-                    val want = (target?.get(i) ?: 0f).coerceIn(0f, 1f).pow(1.6f)
-                    if (i in 1..4) bassNow += want / 4f
-                    val was = spectrum.level[i]
-                    val eased = was + (want - was) * (if (want > was) 0.45f else 0.08f)
-                    spectrum.level[i] = if (eased < 0.001f) 0f else eased
-                    if (spectrum.level[i] != was) moving = true
-                }
-                // Paused and settled: stop redrawing until the music moves again.
-                if (moving) {
-                    spectrum.bass = (spectrum.level[1] + spectrum.level[2] + spectrum.level[3] + spectrum.level[4]) / 4f
-                    val mean = spectrum.level.average().toFloat()
-                    // The Halo rests at a level set by how loud the music is and flares on each
-                    // kick: the bass jumping above its own recent level (same as the website).
-                    spectrum.bassUsual += (bassNow - spectrum.bassUsual) * 0.03f
-                    // Gentle on purpose: it swells and settles rather than flashing.
-                    val kick = ((bassNow - spectrum.bassUsual * 1.05f) * 5f).coerceIn(0f, 1f)
-                    val want = ((mean * 1.3f).coerceAtMost(0.45f) + kick * 0.6f).coerceIn(0f, 1f)
-                    spectrum.energy += (want - spectrum.energy) * (if (want > spectrum.energy) 0.2f else 0.06f)
-                    spectrum.frame = now
-                }
-            }
-        }
-    }
-    return spectrum
-}
-
-// Aurora, as on the website's full-screen player: two soft waves of the accent colour
-// rising from the bottom of the screen, shaped by the music from bass (left) to treble
-// (right). The taller wave is fainter so the two read as depth.
-@Composable
-private fun Aurora(spectrum: Spectrum, modifier: Modifier) {
-    val c = Ls.colors
-    val strength = if (c.night) 1f else 0.8f
-    Canvas(modifier) {
-        spectrum.frame // redraw whenever the levels move
-        val w = size.width
-        val h = size.height
-        val count = AudioLevels.BANDS
-        val step = w / (count - 1)
-        fun wave(scale: Float, alpha: Float) {
-            val path = Path()
-            path.moveTo(0f, h)
-            var px = 0f
-            var py = h - spectrum.level[0] * h * scale
-            path.lineTo(px, py)
-            for (b in 1 until count) {
-                val x = b * step
-                val y = h - spectrum.level[b] * h * scale
-                path.quadraticBezierTo(px, py, (px + x) / 2f, (py + y) / 2f)
-                px = x
-                py = y
-            }
-            path.lineTo(w, py)
-            path.lineTo(w, h)
-            path.close()
-            drawPath(
-                path,
-                Brush.verticalGradient(0f to c.accent, 1f to c.accent.copy(alpha = 0f), startY = h * (1f - scale), endY = h),
-                alpha = alpha * strength,
-            )
-        }
-        wave(0.95f, 0.18f)
-        wave(0.7f, 0.32f)
-    }
-}
-
-// Spectrum: a row of rounded bars rising from the bottom of the screen, bass on the left,
-// treble on the right, each fading towards its foot.
-@Composable
-private fun SpectrumBars(spectrum: Spectrum, modifier: Modifier) {
-    val c = Ls.colors
-    // Kept quiet: a soft glow behind the controls, not a meter to watch.
-    val strength = if (c.night) 0.55f else 0.45f
-    Canvas(modifier) {
-        spectrum.frame // redraw whenever the levels move
-        val count = AudioLevels.BANDS
-        val gutter = 14.dp.toPx()
-        val slot = (size.width - gutter * 2) / count
-        val bar = slot * 0.44f
-        val floor = 3.dp.toPx()
-        for (b in 0 until count) {
-            val h = floor + spectrum.level[b] * (size.height - floor) * 0.8f
-            val x = gutter + b * slot + (slot - bar) / 2f
-            drawRoundRect(
-                Brush.verticalGradient(
-                    0f to c.accent.copy(alpha = 0.4f * strength),
-                    1f to c.accent.copy(alpha = 0.03f * strength),
-                    startY = size.height - h, endY = size.height,
-                ),
-                topLeft = Offset(x, size.height - h),
-                size = androidx.compose.ui.geometry.Size(bar, h),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(bar / 2f, bar / 2f),
-            )
-        }
-    }
-}
-
 // A thin line you can tap or drag along.
 @Composable
-private fun SeekBar(fraction: Float, onScrub: (Float) -> Unit, onDone: (Float) -> Unit) {
+internal fun SeekBar(fraction: Float, onScrub: (Float) -> Unit, onDone: (Float) -> Unit) {
     val c = Ls.colors
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 28.dp).height(28.dp)) {

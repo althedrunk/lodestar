@@ -42,6 +42,7 @@ import com.aldarbs.lodestar.ui.Cover
 import com.aldarbs.lodestar.ui.Glow
 import com.aldarbs.lodestar.ui.Go
 import com.aldarbs.lodestar.ui.Icons
+import com.aldarbs.lodestar.ui.IconButton
 import com.aldarbs.lodestar.ui.Loading
 import com.aldarbs.lodestar.ui.Ls
 import com.aldarbs.lodestar.ui.LsButton
@@ -66,7 +67,10 @@ fun HomeScreen(graph: Graph, go: Go) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 24.dp, bottom = 32.dp)) {
         item {
-            Text(greeting() + (name?.let { ", $it" } ?: ""), style = Type.display, color = c.ink, modifier = Modifier.padding(horizontal = 20.dp))
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(greeting() + (name?.let { ", $it" } ?: ""), style = Type.display, color = c.ink, modifier = Modifier.weight(1f))
+                IconButton(Icons.Stats, "Stats", { go.stats() }, tint = c.soft, size = 44.dp, iconSize = 24.dp)
+            }
             Spacer(Modifier.height(22.dp))
         }
         item { WhatsNewCard(graph, Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }

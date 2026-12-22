@@ -3,6 +3,7 @@
 package com.aldarbs.lodestar.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
@@ -76,9 +77,18 @@ class Api(private val http: OkHttpClient, private val store: Store, private val 
 
     suspend fun signOut() { runCatching { call("/api/session", "DELETE") } }
 
+    // A new sign-in for another device (a TV), handed back to give to it. See Pairing.kt.
+    suspend fun addDevice(name: String): DeviceLogin =
+        json.decodeFromString(call("/api/devices", "POST", buildJsonObject { put("name", name) }))
+    suspend fun devices(): List<Device> = get<DevicesReply>("/api/devices").devices
+    suspend fun removeDevice(id: String) { call("/api/devices/${seg(id)}", "DELETE") }
+
     suspend fun home(): Home = get("/api/home")
     suspend fun library(): List<Track> = get<LibraryReply>("/api/library").tracks
-    suspend fun discover(): DiscoverReply = get("/api/discover")
+    suspend fun discover(): DiscoverReply = get("/api/discover?tz=${URLEncoder.encode(java.util.TimeZone.getDefault().id, "UTF-8")}")
+    // Several songs into your stars at once (Discover's Star all), up to 100.
+    suspend fun starTracks(ids: List<String>): StarredMany =
+        json.decodeFromString(call("/api/tracks/star", "POST", buildJsonObject { putJsonArray("ids") { ids.forEach { add(it) } } }))
     suspend fun search(q: String): SearchResults = get("/api/search?q=${URLEncoder.encode(q, "UTF-8")}")
     suspend fun album(id: String): AlbumDetail = get("/api/albums/${seg(id)}")
     suspend fun artist(id: String): ArtistDetail = get("/api/artists/${seg(id)}")
@@ -103,9 +113,73 @@ class Api(private val http: OkHttpClient, private val store: Store, private val 
         call("/api/tracks/${seg(id)}/played", "POST", buildJsonObject { put("startedAt", startedAt) })
     }
 
+    // Listening stats for a period: "30d", "year", "all" or a year like "2025".
+    suspend fun stats(period: String, tz: String): Stats =
+        get("/api/stats?period=${URLEncoder.encode(period, "UTF-8")}&tz=${URLEncoder.encode(tz, "UTF-8")}")
+
+    // Lyrics for a song (time-synced where they exist), or null when there are none.
+    suspend fun lyrics(track: Track): Lyrics? {
+        val q = listOfNotNull(
+            "title" to track.title, "artist" to track.artist, track.album?.let { "album" to it }, track.durationS?.let { "duration" to it.toString() },
+        ).joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
+        return get<LyricsReply>("/api/tracks/${seg(track.id)}/lyrics?$q").lyrics
+    }
+
+    // Play on: the TVs listening now, and sending one a command (see docs/api.md).
+    suspend fun players(): List<RemotePlayer> = get<RemotePlayers>("/api/remote/players").players
+    suspend fun command(playerId: String, body: JsonObject) { call("/api/remote/players/${seg(playerId)}", "POST", body) }
+
+    // The same list, live: onPlayers hears it at once and then each time a TV changes, until the
+    // line drops (returns true) or the server is too old to have it (returns false). Blocks, so
+    // call it off the main thread; cancelling the coroutine closes the line.
+    suspend fun watchPlayers(onPlayers: (List<RemotePlayer>) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url("/api/remote/watch")).header("Accept", "text/event-stream").build()
+        val open = stream.newCall(request)
+        // Reading blocks, so cancelling has to cut the line itself.
+        val cut = launch { try { kotlinx.coroutines.awaitCancellation() } finally { open.cancel() } }
+        try {
+            open.execute().use { response ->
+                if (response.code == 404) return@withContext false
+                if (response.code == 401) { onSignedOut(); throw SignedOut() }
+                if (!response.isSuccessful) return@withContext true
+                val source = response.body?.source() ?: return@withContext true
+                var event = ""
+                val data = StringBuilder()
+                while (true) {
+                    val line = source.readUtf8Line() ?: break
+                    when {
+                        line.startsWith("event:") -> event = line.removePrefix("event:").trim()
+                        line.startsWith("data:") -> data.append(line.removePrefix("data:").trim())
+                        line.isEmpty() -> {
+                            if (event == "players") runCatching { json.decodeFromString<RemotePlayers>(data.toString()) }.getOrNull()?.let { onPlayers(it.players) }
+                            event = ""
+                            data.clear()
+                        }
+                    }
+                }
+            }
+            true
+        } catch (e: IOException) {
+            true
+        } finally {
+            cut.cancel()
+        }
+    }
+    // Lines that stay open as long as they like; only connecting has a time limit.
+    private val stream by lazy { http.newBuilder().readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS).build() }
+
+    // Keep the music going: more of your songs that suit the ones just played (most recent first).
+    suspend fun radio(seeds: List<String>, leaveOut: List<String>): List<Track> {
+        val q = "seeds=" + URLEncoder.encode(seeds.take(10).joinToString(","), "UTF-8") + "&not=" + URLEncoder.encode(leaveOut.take(400).joinToString(","), "UTF-8")
+        return get<RadioReply>("/api/radio?$q").tracks
+    }
+
     suspend fun preferences(): Preferences = get("/api/preferences")
-    suspend fun setQuality(quality: String): Preferences =
-        json.decodeFromString(call("/api/preferences", "PATCH", buildJsonObject { put("quality", quality) }))
+    suspend fun setQuality(quality: String): Preferences = setPreference("quality", quality)
+    // "next-best" or "wait": what to do when there's no copy of the kind asked for.
+    suspend fun setFallback(fallback: String): Preferences = setPreference("fallback", fallback)
+    private suspend fun setPreference(key: String, value: String): Preferences =
+        json.decodeFromString(call("/api/preferences", "PATCH", buildJsonObject { put(key, value) }))
 
     suspend fun latestApp(): AppRelease? = try {
         get<AppRelease>("/api/app/latest")

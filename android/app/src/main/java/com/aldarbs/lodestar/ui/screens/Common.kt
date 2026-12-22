@@ -53,10 +53,12 @@ fun LazyListScope.looseSongs(
     player: PlayerUi,
     rank: Boolean = false,
     sub: (LooseSong) -> String = { s -> listOfNotNull(s.artist, s.albumTitle).joinToString(" · ") },
+    // Tells apart the same song in two lists on one page.
+    keyPrefix: String = "song",
 ) {
     val playable = songs.mapNotNull { s -> lib.known(s.id)?.takeIf { it.ready && s.id in lib.starred } }
     songs.forEachIndexed { i, s ->
-        item(key = "song-${s.id}-$i") {
+        item(key = "$keyPrefix-${s.id}-$i") {
             val known = lib.known(s.id)
             val starred = s.id in lib.starred
             val ready = known != null && starred && known.ready

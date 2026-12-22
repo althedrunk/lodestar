@@ -4,19 +4,20 @@
 import * as deezer from "./catalog/deezer.ts";
 import { all, get, now, run } from "./db.ts";
 import { log, message } from "./log.ts";
+import { milestonesBetween } from "./memories.ts";
 
 const DAY = 24 * 3600 * 1000;
 // Last.fm and ListenBrainz don't say how long a listen lasted; a typical song is about 3½ minutes.
 const TYPICAL_MS = 210_000;
 const ART_TTL = 30 * DAY;
 
-function zoneOrUtc(tz: string | undefined): string {
+export function zoneOrUtc(tz: string | undefined): string {
   if (!tz) return "UTC";
   try { new Intl.DateTimeFormat("en-GB", { timeZone: tz }); return tz; } catch { return "UTC"; }
 }
 
 // Offsets change twice a year at most, so one lookup per hour of history is plenty.
-function offsetFinder(zone: string) {
+export function offsetFinder(zone: string) {
   const parts = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
   const cache = new Map<number, number>();
   return (ts: number) => {
@@ -204,6 +205,7 @@ export async function stats(periodId: string, tz?: string) {
       mostSkipped: skipped && skipped.n >= 3 ? { title: skipped.title, artist: skipped.artist, times: skipped.n } : null,
       newArtists,
       first: firstInPeriod ? { title: firstInPeriod.title, artist: firstInPeriod.artist, at: firstInPeriod.played_at } : null,
+      milestones: milestonesBetween(p.from, p.to, topArtists.map((x) => x.artist)),
     },
     sources,
   };

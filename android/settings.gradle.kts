@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Lodestar"
-include(":app")
+include(":app", ":core", ":tv")

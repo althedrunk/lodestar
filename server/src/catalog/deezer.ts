@@ -180,14 +180,34 @@ export async function findPicture(kind: "artist" | "album" | "track", artist: st
     }
     return null;
   }
+  const best = await matchTrack(artist, title ?? "", false);
+  return best ? { id: dzId(best.id), picture: best.album?.cover_medium ?? null, albumId: best.album ? dzId(best.album.id) : undefined } : null;
+}
+
+const simple = (s: string) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+// The catalogue's song for an artist and title from listening history. With exact, only the
+// same title by the same artist will do (a song to play or star); without, any song by them
+// (a picture for Stats).
+async function matchTrack(artist: string, title: string, exact: boolean): Promise<DzTrack | null> {
+  const queries = [`artist:"${artist}" track:"${title}"`, `${artist} ${title}`].map(encodeURIComponent);
+  const sameArtist = (name: string) => simple(name) === simple(artist);
   let found: DzList<DzTrack> = { data: [] };
   for (const q of queries) {
     found = await dz<DzList<DzTrack>>(`/search/track?q=${q}&limit=10`);
     if (found.data.some((t) => sameArtist(t.artist.name))) break;
   }
-  const best = found.data.find((t) => simple(t.title) === simple(title ?? "") && sameArtist(t.artist.name))
-    ?? found.data.find((t) => sameArtist(t.artist.name));
-  return best ? { id: dzId(best.id), picture: best.album?.cover_medium ?? null, albumId: best.album ? dzId(best.album.id) : undefined } : null;
+  // "Song (2011 Remaster)" is the same song as "Song".
+  const bare = (s: string) => simple(s.replace(/\s*[([].*?[)\]]/g, "").replace(/\s+-\s+.*$/, ""));
+  return found.data.find((t) => simple(t.title) === simple(title) && sameArtist(t.artist.name))
+    ?? found.data.find((t) => bare(t.title) === bare(title) && sameArtist(t.artist.name))
+    ?? (exact ? null : found.data.find((t) => sameArtist(t.artist.name)) ?? null);
+}
+
+// A song from listening history as one you can play (a preview) or star.
+export async function findSong(artist: string, title: string) {
+  const t = await matchTrack(artist, title, true);
+  return t ? looseTrack(t) : null;
 }
 
 // ---- Discover ----

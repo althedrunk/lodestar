@@ -157,6 +157,15 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
 
+  -- Look-alikes you said no to: that file title is never offered for that song again, from
+  -- whichever release it turns up in.
+  CREATE TABLE IF NOT EXISTS lookalike_noes (
+    track_id TEXT NOT NULL,
+    title_key TEXT NOT NULL,          -- the file's title, lower case, letters and digits only
+    said_at INTEGER NOT NULL,
+    PRIMARY KEY (track_id, title_key)
+  );
+
   -- NZBs that reached Lodestar's InfiniDysk category without Lodestar choosing them: added
   -- in InfiniDysk itself, or uploaded without saying which album. Lodestar works out the album.
   CREATE TABLE IF NOT EXISTS imports (
@@ -191,6 +200,15 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS listens_key ON listens(match_key, played_at);
   CREATE INDEX IF NOT EXISTS listens_import ON listens(history_import);
 
+  -- Songs from listening history matched to the catalogue, once, so Discover can offer them
+  -- to play and star. track_id is NULL when the catalogue had no such song.
+  CREATE TABLE IF NOT EXISTS history_songs (
+    match_key TEXT PRIMARY KEY,
+    track_id TEXT,
+    song TEXT,                        -- the catalogue song, as JSON (title, artist, album...)
+    looked_at INTEGER NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS history_imports (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     source TEXT NOT NULL,             -- spotify, lastfm, listenbrainz
@@ -214,6 +232,16 @@ db.exec(`
     picture TEXT,
     looked_at INTEGER NOT NULL,
     PRIMARY KEY (kind, key)
+  );
+
+  -- Lyrics from LRCLIB, kept once found. A miss is kept too (found = 0) and tried again a week later.
+  CREATE TABLE IF NOT EXISTS lyrics (
+    key TEXT PRIMARY KEY,             -- track id, or "artist|title" for a song not in the library
+    found INTEGER NOT NULL,
+    synced TEXT,                      -- LRC, one "[mm:ss.xx] line" per line
+    plain TEXT,
+    instrumental INTEGER NOT NULL DEFAULT 0,
+    looked_at INTEGER NOT NULL
   );
 
   -- Connected scrobbling services (Last.fm, ListenBrainz). Their keys never leave the server.
@@ -240,6 +268,12 @@ db.exec(`
 // Sessions from before accounts existed have no user; they're dropped.
 if (!(db.prepare("PRAGMA table_info(sessions)").all() as Array<{ name: string }>).some((c) => c.name === "user_id")) {
   db.exec("DROP TABLE sessions; CREATE TABLE sessions (id_hash TEXT PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL);");
+}
+
+// Sessions made for another device (a TV signed in from the phone) carry its name, so you can
+// see and sign them out in Settings. Browser sign-ins leave it empty.
+if (!(db.prepare("PRAGMA table_info(sessions)").all() as Array<{ name: string }>).some((c) => c.name === "device")) {
+  db.exec("ALTER TABLE sessions ADD COLUMN device TEXT");
 }
 
 // Grabs remember whether you chose the copy yourself (from the Copies sheet).

@@ -21,7 +21,19 @@ class MainActivity : ComponentActivity() {
 
     // Debug builds: `am start ... --es shot <command>` from the screenshot script.
     private fun steer(intent: Intent?) {
+        // A TV's sign-in code, opened from the camera (lodestar://pair?...).
+        com.aldarbs.lodestar.data.PairCode.parse(intent?.data)?.let { graph.tvRequest.value = it }
         if (BuildConfig.DEBUG) intent?.getStringExtra("shot")?.let(graph::shot)
+    }
+
+    // Playing on a TV, the volume buttons turn the TV up and down instead of the phone.
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        val up = keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP
+        if ((up || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) && graph.playOn.target.value != null) {
+            graph.playOn.stepVolume(up)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onNewIntent(intent: Intent) {

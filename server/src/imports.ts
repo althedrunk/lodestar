@@ -16,7 +16,7 @@ import { ready } from "./connections.ts";
 import * as dysk from "./infinidysk.ts";
 import { log, message } from "./log.ts";
 import { norm } from "./sources/matching.ts";
-import { findLookalikes, lookalikeCount, lookalikesForGrab, settledLookalikes, type LookalikeRow } from "./lookalikes.ts";
+import { findLookalikes, lookalikeCount, lookalikesForGrab, rememberNo, settledLookalikes, type LookalikeRow } from "./lookalikes.ts";
 import { isAudio, matchFiles, readFileInfo, type AudioFile } from "./tags.ts";
 import { existsSync } from "node:fs";
 import { keepStarred, note, sanitize, tick } from "./worker.ts";
@@ -99,7 +99,7 @@ export async function scanImports(): Promise<void> {
     const known = new Set(all<{ nzo_id: string }>("SELECT nzo_id FROM grabs WHERE nzo_id IS NOT NULL").map((r) => r.nzo_id));
     const imports = new Map(all<ImportRow>("SELECT * FROM imports").map((r) => [r.nzo_id, r]));
     for (const slot of [...queue, ...history]) {
-      if (known.has(slot.nzo_id) || imports.has(slot.nzo_id)) continue;
+      if (known.has(slot.nzo_id) || imports.has(slot.nzo_id) || dysk.wasReplaced(slot.nzo_id)) continue;
       const name = slot.name || slot.filename || slot.nzo_id;
       run("INSERT INTO imports (nzo_id, name, status, created_at, updated_at) VALUES (?, ?, 'importing', ?, ?)", slot.nzo_id, name, now(), now());
       imports.set(slot.nzo_id, get<ImportRow>("SELECT * FROM imports WHERE nzo_id = ?", slot.nzo_id)!);
@@ -114,7 +114,18 @@ export async function scanImports(): Promise<void> {
           setStatus(row.nzo_id, "failed", { note: "It left InfiniDysk before finishing" });
         continue;
       }
-      if (done.status !== "Completed") { setStatus(row.nzo_id, "failed", { note: done.fail_message || done.status || "InfiniDysk couldn't import it" }); continue; }
+      if (done.status !== "Completed") {
+        // A compressed rip log or cue sheet: InfiniDysk is told to leave those out and goes again.
+        const again = await dysk.retryWithoutExtras(row.nzo_id, done.fail_message,
+          (id) => run("UPDATE imports SET nzo_id = ?, created_at = ?, updated_at = ? WHERE nzo_id = ?", id, now(), now(), row.nzo_id))
+          .catch((e) => { log.warn(`Couldn't retry "${row.name}" without its extras: ${message(e)}`); return null; });
+        if (again) {
+          log.info(`"${row.name}": ${again.file} was compressed; InfiniDysk now skips ${again.added.join(", ") || "it"}, importing again (${again.id})`);
+          continue;
+        }
+        setStatus(row.nzo_id, "failed", { note: done.fail_message || done.status || "InfiniDysk couldn't import it" });
+        continue;
+      }
       const dir = dysk.contentDir(done);
       if (!dir) { setStatus(row.nzo_id, "failed", { note: "InfiniDysk reported no folder" }); continue; }
       setStatus(row.nzo_id, "checking", { dir });
@@ -420,9 +431,10 @@ export async function confirmLookalike(id: number) {
   return { title: track.title, already: false };
 }
 
-// "No": the file goes, and the song is looked for again.
+// "No": the file goes and is never offered for this song again, and the song is looked for again.
 export async function rejectLookalike(id: number) {
   const row = lookalikeOrThrow(id);
+  rememberNo(row);
   await letLookalikeGo(row);
   const albumId = get<{ album_id: string }>("SELECT album_id FROM tracks WHERE id = ?", row.track_id)?.album_id;
   if (albumId) run("UPDATE album_search SET next_try_at = NULL, note = NULL WHERE album_id = ?", albumId);

@@ -3,7 +3,7 @@ import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual, typ
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { config } from "./config.ts";
-import { get, now, run, type UserRow } from "./db.ts";
+import { all, get, now, run, type UserRow } from "./db.ts";
 
 const COOKIE = "lodestar_session";
 const SESSION_DAYS = 180;
@@ -117,10 +117,46 @@ export function startSession(c: Context, userId: number) {
   });
 }
 
+// A sign-in for another device, made by someone already signed in (the phone approving a TV).
+// Nothing is set on this request: the new session's value goes back to the caller to hand over.
+export function startDeviceSession(userId: number, device: string): string {
+  const value = randomBytes(32).toString("base64url");
+  run("INSERT INTO sessions (id_hash, user_id, created_at, last_seen, device) VALUES (?, ?, ?, ?, ?)",
+    sha256(value).toString("hex"), userId, now(), now(), device);
+  return value;
+}
+
+export const SESSION_COOKIE = COOKIE;
+export const SESSION_MAX_AGE_DAYS = SESSION_DAYS;
+
+// Devices signed in from the phone. The id is the start of the session's hash: enough to pick it
+// out, and useless for signing in.
+export function listDevices(userId: number) {
+  return all<{ id_hash: string; device: string; created_at: number; last_seen: number }>(
+    "SELECT id_hash, device, created_at, last_seen FROM sessions WHERE user_id = ? AND device IS NOT NULL AND last_seen >= ? ORDER BY created_at DESC",
+    userId, now() - SESSION_DAYS * DAY,
+  ).map((r) => ({ id: r.id_hash.slice(0, 16), name: r.device, createdAt: r.created_at, lastSeen: r.last_seen }));
+}
+
+export function endDevice(userId: number, id: string): boolean {
+  if (!/^[0-9a-f]{16}$/.test(id)) return false;
+  return Number(run("DELETE FROM sessions WHERE user_id = ? AND device IS NOT NULL AND substr(id_hash, 1, 16) = ?", userId, id).changes) > 0;
+}
+
 export function endSession(c: Context) {
   const value = getCookie(c, COOKIE);
   if (value) run("DELETE FROM sessions WHERE id_hash = ?", sha256(value).toString("hex"));
   deleteCookie(c, COOKIE, { path: "/" });
+}
+
+// Which sign-in a request comes from, as the devices list names it (the start of its hash), and
+// the device name it was made for, if any.
+export function sessionDevice(c: Context): { id: string; name: string | null } | null {
+  const value = getCookie(c, COOKIE);
+  if (!value) return null;
+  const hash = sha256(value).toString("hex");
+  const row = get<{ device: string | null }>("SELECT device FROM sessions WHERE id_hash = ?", hash);
+  return row ? { id: hash.slice(0, 16), name: row.device } : null;
 }
 
 export function sessionUser(c: Context): UserRow | null {

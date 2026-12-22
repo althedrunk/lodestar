@@ -1,9 +1,13 @@
 // Discover: new music picked from what you star and play. Which sections show, and in what
 // order, is chosen in Settings. Songs you haven't starred can be previewed for 30 seconds.
-import { api, type DiscoverSection } from "../api.ts";
+// With listening history imported, three sections come from it: songs you loved elsewhere,
+// forgotten favourites, and what you play at this time of the week.
+import { useState } from "react";
+import { api, type DiscoverSection, type HistorySong } from "../api.ts";
 import { Cover, Loading, Problem, Section, SongRows, Tile } from "../components.tsx";
 import { useLoad, useTitle } from "../hooks.ts";
-import { useLibrary } from "../library.ts";
+import { refreshLibrary, useLibrary } from "../library.ts";
+import { toast } from "../toast.ts";
 import { Link, albumPath, artistPath } from "../router.tsx";
 import { ArtistAnd, ArtistLink } from "../names.tsx";
 
@@ -23,6 +27,49 @@ function released(iso: string) {
 function names(list: string[]) {
   const unique = [...new Set(list)].slice(0, 3);
   return unique.length < 2 ? unique.join("") : `${unique.slice(0, -1).join(", ")} and ${unique.at(-1)}`;
+}
+
+const rows = (list: HistorySong[]) => list.map((s) => ({
+  id: s.id, title: s.title, artist: s.artist, artistId: s.artistId, durationS: s.durationS,
+  cover: s.album?.cover ?? null, albumId: s.album?.id ?? null, albumTitle: s.album?.title,
+}));
+
+// Songs from your history, each with why it's here ("Played 40 times").
+function HistoryRows({ items }: { items: HistorySong[] }) {
+  const why = new Map(items.map((s) => [s.id, s.because]));
+  return (
+    <div className="two-col">
+      <SongRows songs={rows(items)} note={(s) => <><ArtistLink id={s.artistId} name={s.artist} /> · <span className="disc-because">{why.get(s.id)}</span></>} />
+    </div>
+  );
+}
+
+// Loved elsewhere: your most played songs from imported history that aren't in your stars.
+// Star all of them at once, and Lodestar fetches them.
+function LovedElsewhere({ items }: { items: HistorySong[] }) {
+  const library = useLibrary();
+  const [busy, setBusy] = useState(false);
+  const left = items.filter((s) => !library.starred.has(s.id));
+  async function starAll() {
+    setBusy(true);
+    try {
+      const { starred } = await api.starTracks(left.map((s) => s.id));
+      toast(`Added ${starred.length} ${starred.length === 1 ? "song" : "songs"} to your stars. Lodestar is fetching them.`);
+    } catch {
+      toast("Couldn't add those songs. Try again in a moment.");
+    } finally {
+      await refreshLibrary().catch(() => {});
+      setBusy(false);
+    }
+  }
+  return (
+    <Section title="Loved elsewhere" action={left.length > 1 ? (
+      <button type="button" className="ghost small" disabled={busy} onClick={() => void starAll()}>{busy ? "Adding…" : `Star all ${left.length}`}</button>
+    ) : undefined}>
+      <p className="disc-why">Your most played songs from your imported history that aren't in your stars yet. Star one and Lodestar fetches it.</p>
+      <HistoryRows items={items} />
+    </Section>
+  );
 }
 
 function Part({ section }: { section: DiscoverSection }) {
@@ -47,6 +94,22 @@ function Part({ section }: { section: DiscoverSection }) {
               cover: s.album?.cover ?? null, albumId: s.album?.id ?? null, albumTitle: s.album?.title,
             }))} />
           </div>
+        </Section>
+      );
+    case "favourites":
+      return <LovedElsewhere items={section.items} />;
+    case "moment":
+      return (
+        <Section title={section.title ?? "Right now"} action={<span className="more quiet">From your history</span>}>
+          <p className="disc-why">What you play most at this time of the week.</p>
+          <HistoryRows items={section.items} />
+        </Section>
+      );
+    case "forgotten":
+      return (
+        <Section title="Forgotten favourites" action={<span className="more quiet">New each day</span>}>
+          <p className="disc-why">Songs you played loads, but not for over a year.</p>
+          <HistoryRows items={section.items} />
         </Section>
       );
     case "similar":
