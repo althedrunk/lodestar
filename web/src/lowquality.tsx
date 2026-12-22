@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { api, type QualityChoice, type Track } from "./api.ts";
 import { Cover, TrackList } from "./components.tsx";
-import { plural, qualityLabel } from "./format.ts";
+import { isHires, plural, qualityLabel } from "./format.ts";
 import * as I from "./icons.tsx";
 import { refreshLibrary } from "./library.ts";
 import { ArtistLink } from "./names.tsx";
@@ -17,6 +17,18 @@ const QUALITY_NAME: Record<QualityChoice, string> = { lossless: "Lossless", hire
 // Songs below your quality you haven't chosen to keep: the count on the tab.
 export const lowerQuality = (starred: Track[]) => starred.filter((t) => t.state === "ready" && t.short);
 export const needsBetter = (starred: Track[]) => lowerQuality(starred).filter((t) => t.upgrade !== "kept");
+
+// What the songs that pass really are. Hi-Res takes CD quality where no 24-bit copy exists, so
+// it says how many of each there are rather than calling them all Hi-Res.
+function whatPasses(starred: Track[]): string {
+  const ready = starred.filter((t) => t.state === "ready");
+  if (!ready.length) return "None of these songs have a copy yet.";
+  const hires = ready.filter((t) => isHires(t.quality)).length;
+  const cd = ready.length - hires;
+  if (ready.length === 1) return `The one song with a copy is lossless, in ${hires ? "Hi-Res" : "CD quality"}.`;
+  const kinds = !hires ? "all CD quality" : !cd ? "all Hi-Res" : `${hires} Hi-Res and ${cd} CD quality`;
+  return `All ${ready.length} songs with a copy are lossless: ${kinds}.`;
+}
 
 function whatItIs(t: Track): string {
   if (t.check && (t.check.verdict === "lossy" || t.check.verdict === "lossy-high")) return "A FLAC that was probably made from an MP3 or AAC";
@@ -56,7 +68,13 @@ export function LowerQualityList({ starred }: { starred: Track[] }) {
     return <p className="activity-quiet missing-none"><I.Mark size={16} /> You chose Compact in Settings, so any copy will do.</p>;
   }
   if (!songs.length) {
-    return <p className="activity-quiet missing-none"><I.Mark size={16} /> Every song you've starred meets the quality you chose{wanted ? ` (${wanted})` : ""}.</p>;
+    const waiting = starred.filter((t) => t.state !== "ready").length;
+    return (
+      <p className="activity-quiet missing-none">
+        <I.Mark size={16} /> {whatPasses(starred)}
+        {waiting > 0 && <> <Link to="/library?show=missing" className="meta-link">{plural(waiting, "song")} still {waiting === 1 ? "has" : "have"} no copy.</Link></>}
+      </p>
+    );
   }
 
   return (

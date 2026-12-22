@@ -36,13 +36,15 @@ export function coverAt(url: string | null | undefined, size: 56 | 120 | 250 | 5
   return url.replace(/\/\d+x\d+-/, `/${size}x${size}-`);
 }
 
+// Better than CD: 24-bit, or a higher sample rate.
+export const isHires = (q: Quality | null | undefined) => (q?.bitDepth ?? 16) > 16 || (q?.sampleRate ?? 44100) > 48000;
+
 export function qualityLabel(q: Quality | null | undefined): { short: string; long: string } | null {
   if (!q?.format) return null;
   if (q.format === "flac" || q.format === "alac") {
     const depth = q.bitDepth ? `${q.bitDepth}-bit` : "";
     const rate = q.sampleRate ? `${+(q.sampleRate / 1000).toFixed(1)} kHz` : "";
-    const hires = (q.bitDepth ?? 16) > 16 || (q.sampleRate ?? 44100) > 48000;
-    return { short: hires ? "Hi-Res" : "Lossless", long: [q.format.toUpperCase(), depth, rate].filter(Boolean).join(" · ") };
+    return { short: isHires(q) ? "Hi-Res" : "Lossless", long: [q.format.toUpperCase(), depth, rate].filter(Boolean).join(" · ") };
   }
   const kbps = q.bitrate ? `${Math.round(q.bitrate > 2000 ? q.bitrate / 1000 : q.bitrate)} kbps` : "";
   return { short: q.format.toUpperCase(), long: [q.format.toUpperCase(), kbps].filter(Boolean).join(" · ") };
