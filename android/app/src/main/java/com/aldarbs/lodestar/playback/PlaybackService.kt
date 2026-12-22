@@ -8,13 +8,13 @@ package com.aldarbs.lodestar.playback
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.annotation.OptIn
-import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -27,12 +27,6 @@ class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
     private val scope = MainScope()
     private var tvPlayer: TvSessionPlayer? = null
-    private val shuffleWatch = object : Player.Listener {
-        @OptIn(UnstableApi::class)
-        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-            if (session?.player !is TvSessionPlayer) session?.setMediaButtonPreferences(listOf(CarLibrary.shuffleButton(shuffleModeEnabled)))
-        }
-    }
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -47,16 +41,22 @@ class PlaybackService : MediaLibraryService() {
         val exo = graph.player.exo
         session = MediaLibrarySession.Builder(this, exo, CarLibrary(graph, scope))
             .setSessionActivity(open)
-            .setMediaButtonPreferences(listOf(CarLibrary.shuffleButton(exo.shuffleModeEnabled)))
+            .setMediaButtonPreferences(listOf(CarLibrary.shuffleButton(graph.player.ui.value.shuffle)))
             .build()
-        exo.addListener(shuffleWatch)
         val tv = TvSessionPlayer(graph.playOn, scope).also { tvPlayer = it }
         scope.launch {
             graph.playOn.target.map { it != null }.distinctUntilChanged().collect { onTv ->
-                val s = session ?: return@collect
-                s.player = if (onTv) tv else exo
-                s.setMediaButtonPreferences(if (onTv) emptyList() else listOf(CarLibrary.shuffleButton(exo.shuffleModeEnabled)))
+                session?.player = if (onTv) tv else exo
             }
+        }
+        // The shuffle button follows the player's shuffle (which reorders the queue, so the
+        // player's own shuffle mode stays off); there's none while the TV is playing.
+        scope.launch {
+            combine(graph.player.ui.map { it.shuffle }, graph.playOn.target.map { it != null }) { on, onTv -> on to onTv }
+                .distinctUntilChanged()
+                .collect { (on, onTv) ->
+                    session?.setMediaButtonPreferences(if (onTv) emptyList() else listOf(CarLibrary.shuffleButton(on)))
+                }
         }
     }
 
@@ -69,7 +69,6 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
-        (application as LodestarApp).graph.player.exo.removeListener(shuffleWatch)
         session?.release()
         session = null
         tvPlayer?.release()

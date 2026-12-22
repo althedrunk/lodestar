@@ -1,4 +1,8 @@
-// The player: one ExoPlayer for the whole app, a queue, shuffle and repeat. PlaybackService
+// The player: one ExoPlayer for the whole app, a queue, shuffle and repeat. Shuffle reorders the
+// queue itself (the song playing first, the rest mixed up after it) rather than using the
+// player's own shuffle mode, so everything that shows the queue (the app, Android Auto, the TV)
+// shows it in the order it'll actually play; turning it off puts the original order back.
+// PlaybackService
 // wraps it in a media session, which gives background play, the notification, the lock screen,
 // headphones and Bluetooth controls. 30-second previews of songs you don't have play here too,
 // so they show in the bar; when one ends, the bar goes back to your song where you left it.
@@ -108,13 +112,16 @@ class PlayerHub(
     private val _ui = MutableStateFlow(PlayerUi())
     val ui: StateFlow<PlayerUi> = _ui.asStateFlow()
 
-    // Your songs, by id, for what's in the player.
+    // Your songs, by id, for what's in the player. queue is in the order they'll play; original
+    // is the order they came in, to go back to when shuffle is turned off.
     private var queue: List<Track> = emptyList()
+    private var original: List<Track> = emptyList()
+    private var shuffled = false
     private val byId = mutableMapOf<String, Track>()
     private var previewTrack: Track? = null
     // Where your song was when a preview took over (null: nothing was queued).
     private var held: Held? = null
-    private data class Held(val index: Int, val positionMs: Long, val repeat: Int, val shuffle: Boolean)
+    private data class Held(val index: Int, val positionMs: Long, val repeat: Int)
 
     private var startedAt = 0L
     private var reported = false
@@ -152,6 +159,14 @@ class PlayerHub(
                     announced = true
                     scope.launch { runCatching { api.nowPlaying(track.id) } }
                 }
+            }
+
+            // Something outside the app (a car, a watch, a voice request) asked the player itself to
+            // shuffle: shuffle the queue instead, so it shows in the order it'll play.
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                if (!shuffleModeEnabled) return
+                exo.shuffleModeEnabled = false
+                setShuffle(true)
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -346,19 +361,32 @@ class PlayerHub(
     // Android Auto (and other controllers) choose songs through the media session, which sets
     // them on the player itself. These keep the app's own list in step, so the app shows
     // what's playing and plays are reported.
-    fun queueFor(tracks: List<Track>): List<MediaItem> {
+    // With shuffle on, the chosen song comes first and the rest are mixed up after it; returns
+    // the songs to set and where to start. shuffle turns shuffle on or off first (on: starting
+    // from a random song), as "Shuffle all" does.
+    fun queueFor(tracks: List<Track>, start: Int, shuffle: Boolean? = null): Pair<List<MediaItem>, Int> {
         previewTrack = null
         held = null
-        queue = tracks
+        original = tracks
         byId.clear()
         tracks.forEach { byId[it.id] = it }
-        return songItems(tracks)
+        if (shuffle != null) shuffled = shuffle
+        val (order, from) = ordered(tracks, if (shuffle == true) tracks.indices.random() else start)
+        queue = order
+        return songItems(order) to from
     }
 
     fun itemsFor(tracks: List<Track>): List<MediaItem> {
         tracks.forEach { byId[it.id] = it }
         queue = queue + tracks
+        original = original + tracks
         return songItems(tracks)
+    }
+
+    // The order to play tracks in, starting from the one at start, and where that one is.
+    private fun ordered(tracks: List<Track>, start: Int): Pair<List<Track>, Int> {
+        if (!shuffled || tracks.size < 2) return tracks to start
+        return (listOf(tracks[start]) + tracks.filterIndexed { i, _ -> i != start }.shuffled()) to 0
     }
 
     // Play on: while set, playing something sends it elsewhere (a TV) instead of playing here.
@@ -379,17 +407,20 @@ class PlayerHub(
         endFade()
         previewTrack = null
         held = null
-        queue = playable
+        original = playable
         byId.clear()
         playable.forEach { byId[it.id] = it }
-        val useShuffle = shuffle ?: exo.shuffleModeEnabled
-        val start = when {
+        shuffled = shuffle ?: shuffled
+        val first = when {
             startId != null -> playable.indexOfFirst { it.id == startId }.coerceAtLeast(0)
-            useShuffle -> playable.indices.random()
+            shuffled -> playable.indices.random()
             else -> 0
         }
-        exo.shuffleModeEnabled = useShuffle
-        exo.setMediaItems(songItems(playable), start, 0)
+        val (order, start) = ordered(playable, first)
+        queue = order
+        exo.shuffleModeEnabled = false
+        exo.playlistMetadata = MediaMetadata.EMPTY
+        exo.setMediaItems(songItems(order), start, 0)
         exo.prepare()
         exo.play()
     }
@@ -403,7 +434,7 @@ class PlayerHub(
         connect()
         endFade()
         if (previewTrack == null) {
-            held = if (queue.isNotEmpty()) Held(exo.currentMediaItemIndex, exo.currentPosition, exo.repeatMode, exo.shuffleModeEnabled) else null
+            held = if (queue.isNotEmpty()) Held(exo.currentMediaItemIndex, exo.currentPosition, exo.repeatMode) else null
         }
         val track = Track(
             id = song.id, title = song.title, artist = song.artist, durationS = 30,
@@ -411,7 +442,6 @@ class PlayerHub(
         )
         previewTrack = track
         exo.repeatMode = Player.REPEAT_MODE_OFF
-        exo.shuffleModeEnabled = false
         exo.setMediaItem(item(track, api.previewUrl(song.id)))
         exo.prepare()
         exo.play()
@@ -428,11 +458,11 @@ class PlayerHub(
             exo.stop()
             exo.clearMediaItems()
             queue = emptyList()
+            original = emptyList()
             publish()
             return
         }
         exo.repeatMode = back.repeat
-        exo.shuffleModeEnabled = back.shuffle
         exo.setMediaItems(songItems(queue), back.index.coerceIn(0, queue.size - 1), back.positionMs)
         exo.prepare()
         exo.playWhenReady = resume
@@ -480,12 +510,43 @@ class PlayerHub(
         val index = (0 until exo.mediaItemCount).firstOrNull { exo.getMediaItemAt(it).mediaId == trackId } ?: return
         if (index == exo.currentMediaItemIndex) return
         exo.removeMediaItem(index)
+        if (queue.size == exo.mediaItemCount + 1) queue = queue.filterIndexed { i, _ -> i != index }
+        original.indexOfFirst { it.id == trackId }.takeIf { it >= 0 }?.let { at -> original = original.filterIndexed { i, _ -> i != at } }
         publish()
     }
 
-    fun toggleShuffle() {
-        if (previewTrack != null) return
-        exo.shuffleModeEnabled = !exo.shuffleModeEnabled
+    fun toggleShuffle() = setShuffle(!shuffled)
+
+    // Reorders what's around the song that's playing, without stopping it: shuffled, the song
+    // playing comes first and the rest are mixed up after it; unshuffled, it goes back to its
+    // place in the original order and carries on from there.
+    private fun setShuffle(on: Boolean) {
+        if (previewTrack != null || on == shuffled) return
+        shuffled = on
+        val count = exo.mediaItemCount
+        val cur = exo.currentMediaItemIndex
+        val current = queue.getOrNull(cur)
+        if (count > 1 && queue.size == count && current != null && current.id == exo.currentMediaItem?.mediaId) {
+            val before: List<Track>
+            val after: List<Track>
+            if (on) {
+                before = emptyList()
+                after = queue.filterIndexed { i, _ -> i != cur }.shuffled()
+            } else {
+                // The original order, of the songs still queued (any it doesn't know go at the end).
+                val left = queue.toMutableList()
+                val order = original.mapNotNull { t -> left.indexOfFirst { it.id == t.id }.takeIf { it >= 0 }?.let { left.removeAt(it) } } + left
+                val at = order.indexOfFirst { it.id == current.id }
+                before = order.subList(0, at)
+                after = order.subList(at + 1, order.size)
+            }
+            if (cur + 1 < count) exo.removeMediaItems(cur + 1, count)
+            if (cur > 0) exo.removeMediaItems(0, cur)
+            if (before.isNotEmpty()) exo.addMediaItems(0, songItems(before))
+            if (after.isNotEmpty()) exo.addMediaItems(songItems(after))
+            queue = before + current + after
+        }
+        publish()
     }
 
     fun cycleRepeat() {
@@ -503,6 +564,7 @@ class PlayerHub(
         previewTrack = null
         held = null
         queue = emptyList()
+        original = emptyList()
         exo.stop()
         exo.clearMediaItems()
         publish()
@@ -560,7 +622,7 @@ class PlayerHub(
             loading = exo.playWhenReady && exo.playbackState == Player.STATE_BUFFERING,
             positionMs = exo.currentPosition.coerceAtLeast(0),
             durationMs = duration,
-            shuffle = if (previewTrack != null) held?.shuffle ?: false else exo.shuffleModeEnabled,
+            shuffle = shuffled,
             repeat = if (previewTrack != null) held?.repeat ?: Player.REPEAT_MODE_OFF else exo.repeatMode,
             upNext = upNext(),
         )
