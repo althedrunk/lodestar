@@ -25,6 +25,19 @@ async function call(cookie, method, route, body) {
   const r = await fetch(SERVER + route, { method, headers: { ...(cookie ? { cookie } : {}), ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, body: await r.json().catch(() => null), cookie: r.headers.get("set-cookie")?.split(";")[0] };
 }
+// For the log when a check fails: what's in front, the words on screen, which button has focus, and a picture.
+function describeScreen() {
+  try {
+    console.log(adb("shell", "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'").toString().trim());
+    adb("shell", "uiautomator", "dump", "/data/local/tmp/screen.xml");
+    for (const [node] of adb("shell", "cat", "/data/local/tmp/screen.xml").toString().matchAll(/<node [^>]*>/g)) {
+      const words = [...node.matchAll(/ (?:text|content-desc)="([^"]+)"/g)].map((m) => m[1]).join(" / ");
+      const focused = node.includes('focused="true"');
+      if (words || focused) console.log(`${focused ? "FOCUS " : "      "}${words} ${/bounds="([^"]+)"/.exec(node)?.[1]}`);
+    }
+    writeFileSync(path.join(out, "failed.png"), adb("exec-out", "screencap", "-p"));
+  } catch (e) { console.log(`Couldn't read the screen: ${e.message}`); }
+}
 async function until(what, check, ms = 30_000) {
   const end = Date.now() + ms;
   let last;
@@ -32,6 +45,7 @@ async function until(what, check, ms = 30_000) {
     try { last = await check(); if (last) return last; } catch (e) { last = e; }
     await wait(500);
   }
+  describeScreen();
   throw new Error(`Gave up waiting: ${what} (${last instanceof Error ? last.message : JSON.stringify(last)})`);
 }
 
