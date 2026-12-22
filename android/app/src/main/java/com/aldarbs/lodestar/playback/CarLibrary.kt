@@ -5,6 +5,7 @@
 // player (and the phone's media controls), which plain prev/play/next don't include.
 package com.aldarbs.lodestar.playback
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.C
@@ -20,6 +21,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.aldarbs.lodestar.Auth
+import com.aldarbs.lodestar.BuildConfig
 import com.aldarbs.lodestar.Graph
 import com.aldarbs.lodestar.data.Track
 import com.aldarbs.lodestar.ui.coverUrl
@@ -101,23 +103,37 @@ class CarLibrary(private val graph: Graph, private val scope: CoroutineScope) : 
         val query = first?.requestMetadata?.searchQuery
         var start = startIndex.coerceAtLeast(0)
         var position = startPositionMs
+        var shuffle: Boolean? = null
+        var title: String? = null
         val tracks: List<Track> = when {
+            mediaItems.size == 1 && first!!.mediaId.startsWith(SHUFFLE_ALL) -> {
+                val parent = first.mediaId.removePrefix(SHUFFLE_ALL)
+                shuffle = true
+                position = C.TIME_UNSET
+                title = titleOf(parent)
+                tracksIn(parent)
+            }
             mediaItems.size == 1 && first!!.mediaId.contains("|") -> {
                 val parent = first.mediaId.substringBefore("|")
                 val list = tracksIn(parent)
                 start = list.indexOfFirst { it.id == first.mediaId.substringAfter("|") }.coerceAtLeast(0)
                 position = C.TIME_UNSET
+                title = titleOf(parent)
                 list
             }
             mediaItems.size == 1 && first!!.mediaId.isEmpty() -> {
                 start = 0
                 position = C.TIME_UNSET
+                title = if (query.isNullOrBlank()) "Your stars" else titleOf("$SEARCH$query")
                 if (query.isNullOrBlank()) stars().shuffled() else search(query)
             }
             else -> mediaItems.mapNotNull { item -> trackFor(item.mediaId) }
         }
         if (tracks.isEmpty()) throw IllegalStateException("Nothing to play")
-        MediaSession.MediaItemsWithStartPosition(graph.player.queueFor(tracks), start.coerceIn(0, tracks.size - 1), position)
+        // Named at the top of the car's queue.
+        graph.player.exo.playlistMetadata = MediaMetadata.Builder().setTitle(title).build()
+        val (items, from) = graph.player.queueFor(tracks, start.coerceIn(0, tracks.size - 1), shuffle)
+        MediaSession.MediaItemsWithStartPosition(items, from, position)
     }
 
     override fun onAddMediaItems(
@@ -138,13 +154,18 @@ class CarLibrary(private val graph: Graph, private val scope: CoroutineScope) : 
         ensureLoaded()
         return when {
             parentId == ROOT -> listOf(
-                folder(STARS, "Your stars", playableAs = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM),
-                folder(ALBUMS, "Albums", browsableAs = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM),
-                folder(DOWNLOADED, "Downloaded", playableAs = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM),
+                folder(STARS, "Your stars", icon = "ic_car_stars", playableAs = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM),
+                folder(ALBUMS, "Albums", icon = "ic_car_albums", browsableAs = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM),
+                folder(DOWNLOADED, "Downloaded", icon = "ic_car_downloaded", playableAs = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM),
             )
             parentId == ALBUMS -> albums()
-            else -> tracksIn(parentId).map { song(parentId, it) }.ifEmpty {
-                listOf(note(if (parentId == DOWNLOADED) "Nothing downloaded yet" else "Nothing here yet"))
+            else -> {
+                val songs = tracksIn(parentId)
+                // A list of songs starts with "Shuffle all", the easy thing to press while driving.
+                (if (songs.size > 1) listOf(shuffleAll(parentId, songs.size)) else emptyList()) +
+                    songs.map { song(parentId, it) }.ifEmpty {
+                        listOf(note(if (parentId == DOWNLOADED) "Nothing downloaded yet" else "Nothing here yet"))
+                    }
             }
         }
     }
@@ -161,6 +182,15 @@ class CarLibrary(private val graph: Graph, private val scope: CoroutineScope) : 
             "$ALBUM$id", first.album ?: first.title, first.artist, first.cover,
             playableAs = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM,
         )
+    }
+
+    // What a list is called, for the top of the car's queue.
+    private fun titleOf(parent: String): String? = when {
+        parent == STARS -> "Your stars"
+        parent == DOWNLOADED -> "Downloaded"
+        parent.startsWith(ALBUM) -> tracksIn(parent).firstOrNull()?.let { it.album ?: it.title }
+        parent.startsWith(SEARCH) -> "“${parent.removePrefix(SEARCH)}”"
+        else -> null
     }
 
     private fun tracksIn(parent: String): List<Track> = when {
@@ -187,8 +217,9 @@ class CarLibrary(private val graph: Graph, private val scope: CoroutineScope) : 
         }
     }
 
+    // icon: a drawable of the app's (the root tabs' icons); otherwise the cover, if any.
     private fun folder(
-        id: String, title: String, subtitle: String? = null, cover: String? = null,
+        id: String, title: String, subtitle: String? = null, cover: String? = null, icon: String? = null,
         browsableAs: Int? = null, playableAs: Int? = null,
     ): MediaItem {
         val extras = Bundle().apply {
@@ -202,7 +233,7 @@ class CarLibrary(private val graph: Graph, private val scope: CoroutineScope) : 
                     .setTitle(title)
                     .setSubtitle(subtitle)
                     .setArtist(subtitle)
-                    .setArtworkUri(ArtProvider.uriFor(coverUrl(cover, 500)))
+                    .setArtworkUri(icon?.let(::drawable) ?: ArtProvider.uriFor(coverUrl(cover, 500)))
                     .setIsBrowsable(true)
                     .setIsPlayable(false)
                     .setMediaType(if (id.startsWith(ALBUM)) MediaMetadata.MEDIA_TYPE_ALBUM else MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
@@ -235,6 +266,22 @@ class CarLibrary(private val graph: Graph, private val scope: CoroutineScope) : 
             .build()
     }
 
+    private fun shuffleAll(parent: String, count: Int): MediaItem = MediaItem.Builder()
+        .setMediaId("$SHUFFLE_ALL$parent")
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle("Shuffle all")
+                .setSubtitle("$count songs")
+                .setArtworkUri(drawable("ic_car_shuffle"))
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_PLAYLIST)
+                .build(),
+        )
+        .build()
+
+    private fun drawable(name: String): Uri = Uri.parse("android.resource://${BuildConfig.APPLICATION_ID}/drawable/$name")
+
     // A line of text in a list (signed out, or an empty list).
     private fun note(text: String): MediaItem = MediaItem.Builder()
         .setMediaId("note:$text")
@@ -248,6 +295,7 @@ class CarLibrary(private val graph: Graph, private val scope: CoroutineScope) : 
         const val DOWNLOADED = "downloaded"
         const val ALBUM = "album:"
         const val SEARCH = "search:"
+        const val SHUFFLE_ALL = "shuffle:"
         private const val DOWNLOAD_STATUS = "android.media.extra.DOWNLOAD_STATUS"
 
         val SHUFFLE = SessionCommand("com.aldarbs.lodestar.SHUFFLE", Bundle.EMPTY)
