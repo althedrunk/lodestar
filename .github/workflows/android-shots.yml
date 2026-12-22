@@ -1,7 +1,8 @@
 # Screenshots of the Android app: builds the debug app, boots an emulator, signs in to a
 # stand-in server with sample albums (android/tools/shots) and saves a picture of each screen
 # as a run artifact. It takes about 25 minutes, so it only runs when started by hand from the
-# Actions tab.
+# Actions tab. Choosing guests.mjs tries guests adding songs to the TV app instead, against the
+# real server.
 name: Android screenshots
 
 on:
@@ -11,10 +12,11 @@ on:
         description: "Which script in android/tools/shots to run"
         default: shots.sh
         type: choice
-        options: [shots.sh]
+        options: [shots.sh, guests.mjs]
 
 jobs:
   shots:
+    if: inputs.script != 'guests.mjs'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -76,4 +78,58 @@ jobs:
         if: always()
         with:
           name: android-shots
+          path: android/out/shots/
+
+  guests:
+    if: inputs.script == 'guests.mjs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Build the TV app
+        working-directory: android
+        run: gradle --no-daemon :tv:assembleDebug
+
+      - name: Get the server and a QR code reader ready
+        run: |
+          npm ci --prefix server --no-audit --no-fund
+          sudo apt-get update -qq && sudo apt-get install -y -qq zbar-tools
+
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Try it on a TV
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          cores: 4
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: node --disable-warning=ExperimentalWarning android/tools/shots/guests.mjs
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tv-guests
           path: android/out/shots/
