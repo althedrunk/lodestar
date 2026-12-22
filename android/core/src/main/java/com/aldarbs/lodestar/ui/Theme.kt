@@ -17,7 +17,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.aldarbs.lodestar.R
+import com.aldarbs.lodestar.core.R
 import com.aldarbs.lodestar.data.Look
 
 @Immutable

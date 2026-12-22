@@ -10,7 +10,8 @@ import { setTrackStar, useLibrary } from "./library.ts";
 import {
   currentOf, cycleRepeat, jumpTo, next, previous, toggle, toggleShuffle, usePlayer,
 } from "./player.ts";
-import { usePrefs, type VisualiserChoice } from "./prefs.ts";
+import { setPrefs, usePrefs, type VisualiserChoice } from "./prefs.ts";
+import { api, type Lyrics as LyricsData, type Track } from "./api.ts";
 import { Link, albumPath, artistPath } from "./router.tsx";
 import { setNowPlaying, usePhoneLayout } from "./ui.ts";
 import { ArtistLink } from "./names.tsx";
@@ -117,6 +118,47 @@ function Visualiser({ style, coverRef }: { style: VisualiserChoice; coverRef: Re
   return <canvas ref={canvas} className={`aurora vis-${style}`} aria-hidden />;
 }
 
+// The words, with the line being sung lit and kept in the middle. Lyrics without timings scroll
+// gently through the song instead.
+function Lyrics({ track }: { track: Track }) {
+  const time = usePlayer((s) => s.time);
+  const [lyrics, setLyrics] = useState<LyricsData | null | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let live = true;
+    setLyrics(undefined); setFailed(false);
+    api.lyrics(track).then((l) => { if (live) setLyrics(l); }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [track.id]);
+  const synced = lyrics?.synced ?? null;
+  const lines = synced ? synced.map((l) => l.text) : (lyrics?.plain?.split("\n") ?? []);
+  // Shown a touch early, so the line is up as it's sung.
+  const ms = time * 1000 + 300;
+  let current = -1;
+  if (synced) for (let i = 0; i < synced.length && synced[i].at <= ms; i++) current = i;
+  const length = (track.durationS ?? 0) * 1000;
+  const follow = synced ? current : lines.length && length ? Math.floor((ms / length) * lines.length) : -1;
+  useEffect(() => {
+    const el = box.current?.querySelector<HTMLElement>(`[data-line="${Math.max(0, follow)}"]`);
+    const parent = box.current;
+    if (el && parent && follow >= 0) parent.scrollTo({ top: el.offsetTop - parent.clientHeight / 2 + el.clientHeight / 2, behavior: "smooth" });
+  }, [follow, lines.length]);
+
+  const message = failed ? "Couldn't get the lyrics just now."
+    : lyrics === undefined ? "Finding the lyrics…"
+    : lyrics === null || lines.length === 0 ? (lyrics?.instrumental ? "Instrumental" : "No lyrics found for this song.")
+    : null;
+  if (message) return <div className="np-lyrics empty">{message}</div>;
+  return (
+    <div className={`np-lyrics ${synced ? "synced" : "plain"}`} ref={box} aria-live="off">
+      {lines.map((line, i) => (
+        <p key={i} data-line={i} className={synced ? (i === current ? "now" : i < current ? "past" : "") : ""}>{line.trim() || "♪"}</p>
+      ))}
+    </div>
+  );
+}
+
 export function NowPlaying() {
   const track = usePlayer(currentOf);
   const playing = usePlayer((s) => s.playing);
@@ -159,7 +201,12 @@ export function NowPlaying() {
       <header className="np-top">
         <button type="button" className="icon round" aria-label="Close" onClick={close}><I.Back style={{ rotate: "-90deg" }} /></button>
         <span className="np-from">{track.state === null ? "30-second preview" : <>Playing from <Link to={albumPath(track.albumId)} onClick={close}>{track.album}</Link></>}</span>
-        <Link to="/settings#sound" className="icon round" aria-label="Sound settings" onClick={close}><I.Sliders /></Link>
+        <span className="np-top-actions">
+          <button type="button" className={`icon round ${prefs.lyrics ? "lit" : ""}`} aria-pressed={prefs.lyrics}
+            aria-label={prefs.lyrics ? "Hide lyrics" : "Show lyrics"} title={prefs.lyrics ? "Hide lyrics" : "Show lyrics"}
+            onClick={() => setPrefs({ lyrics: !prefs.lyrics })}><I.Lyrics /></button>
+          <Link to="/settings#sound" className="icon round" aria-label="Sound settings" onClick={close}><I.Sliders /></Link>
+        </span>
       </header>
       <div className="np-body">
         <div className="np-art" ref={coverRef} key={track.id}>
@@ -189,7 +236,8 @@ export function NowPlaying() {
             <button type="button" className="icon bright big" aria-label="Next" onClick={() => next()}><I.Next size={28} /></button>
             <button type="button" className={`icon ${repeat !== "off" ? "lit" : ""}`} aria-label={`Repeat: ${repeat}`} onClick={cycleRepeat}><I.Repeat size={22} one={repeat === "one"} /></button>
           </div>
-          {upNext.length > 0 && (
+          {prefs.lyrics && <Lyrics track={track} />}
+          {!prefs.lyrics && upNext.length > 0 && (
             <div className="np-next">
               <h3>Up next</h3>
               <ol>

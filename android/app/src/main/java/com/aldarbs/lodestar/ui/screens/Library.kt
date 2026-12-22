@@ -93,7 +93,7 @@ fun LibraryScreen(graph: Graph, go: Go) {
     val lowerCount = allSongs.count { it.ready && it.short && it.upgrade != "kept" }
     val albums = songs.groupBy { it.albumId }.map { (id, list) ->
         val first = list.first()
-        AlbumGroup(id, first.album ?: first.title, first.artist, first.cover, list.size, first.albumTrackCount != null && list.size >= first.albumTrackCount)
+        AlbumGroup(id, first.album ?: first.title, first.artist, first.cover, list.size, first.albumTrackCount?.let { list.size >= it } == true)
     }
     val artists = songs.groupBy { it.artistId ?: it.artist }.map { (_, list) ->
         ArtistGroup(list.first().artistId, list.first().artist, list.first().cover, list.size)

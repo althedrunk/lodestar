@@ -123,7 +123,26 @@ data class ArtistTop(val id: String, val title: String, val durationS: Int? = nu
 data class ArtistAlbum(val id: String, val title: String, val type: String? = null, val year: Int? = null, val cover: String? = null)
 
 @Serializable
-data class ArtistDetail(val id: String, val name: String, val picture: String? = null, val top: List<ArtistTop> = emptyList(), val albums: List<ArtistAlbum> = emptyList())
+data class ArtistDetail(
+    val id: String, val name: String, val picture: String? = null, val top: List<ArtistTop> = emptyList(), val albums: List<ArtistAlbum> = emptyList(),
+    // You and this artist, from your listening history (none when you've never played them).
+    val history: ArtistHistory? = null,
+)
+
+@Serializable
+data class HeardSong(val title: String, val at: Long, val listens: Int = 0)
+
+@Serializable
+data class ArtistMilestone(val n: Int, val title: String, val at: Long)
+
+@Serializable
+data class ArtistHistory(
+    val listens: Int = 0, val minutes: Int = 0, val first: HeardSong, val last: HeardSong, val top: HeardTop,
+    val milestones: List<ArtistMilestone> = emptyList(),
+)
+
+@Serializable
+data class HeardTop(val title: String, val listens: Int = 0)
 
 @Serializable
 data class LibraryReply(val tracks: List<Track> = emptyList())
@@ -140,8 +159,17 @@ data class DiscoverLayoutItem(val id: String, val on: Boolean)
 @Serializable
 data class Preferences(val quality: String = "lossless", val fallback: String = "next-best", val discover: List<DiscoverLayoutItem> = emptyList())
 
+// What the "If there's no copy of that kind" choice means for the quality picked, in words
+// (the same wording as the website's Settings).
+fun fallbackDetail(quality: String, fallback: String): String = when {
+    fallback != "wait" -> "Lodestar takes the best copy it can find instead, even an MP3."
+    quality == "hires" -> "Hi-Res FLAC first, then CD quality FLAC. If there's neither, Lodestar takes nothing and looks again every 12 hours."
+    quality == "compact" -> "Only an MP3 will do. If there isn't one, Lodestar takes nothing and looks again every 12 hours."
+    else -> "Only FLAC will do. If there isn't one, Lodestar takes nothing and looks again every 12 hours."
+}
+
 @Serializable
-data class DiscoverSectionRaw(val id: String, val items: JsonArray = JsonArray(emptyList()))
+data class DiscoverSectionRaw(val id: String, val items: JsonArray = JsonArray(emptyList()), val title: String? = null)
 
 @Serializable
 data class DiscoverReply(val day: String = "", val sections: List<DiscoverSectionRaw> = emptyList())
@@ -151,6 +179,19 @@ data class DiscoverRelease(val id: String, val title: String, val type: String? 
 
 @Serializable
 data class DiscoverSong(val id: String, val title: String, val artist: String, val artistId: String = "", val durationS: Int? = null, val album: AlbumRef? = null, val because: String = "")
+
+// A song from your listening history in Discover: why it's there ("Played 40 times"), and
+// whether it's in your stars already.
+@Serializable
+data class HistorySong(
+    val id: String, val title: String, val artist: String, val artistId: String = "", val durationS: Int? = null, val album: AlbumRef? = null,
+    val because: String = "", val listens: Int = 0, val lastPlayed: Long = 0, val starred: Boolean = false,
+) {
+    fun loose() = LooseSong(id, title, artist, durationS, album?.cover, album?.id, album?.title)
+}
+
+@Serializable
+data class StarredMany(val starred: List<String> = emptyList())
 
 @Serializable
 data class DiscoverArtist(val id: String, val name: String, val picture: String? = null, val because: String = "")
@@ -190,6 +231,7 @@ fun AppRelease.changesBetween(from: String, to: String): List<AppChange> =
     changes.filter { versionNewer(it.version, from) && !versionNewer(it.version, to) && it.items.isNotEmpty() }
 
 // A song that may not be in your stars: search results, an artist's popular songs, Discover.
+@Serializable
 data class LooseSong(
     val id: String,
     val title: String,
@@ -199,3 +241,90 @@ data class LooseSong(
     val albumId: String?,
     val albumTitle: String?,
 )
+
+@Serializable
+data class DeviceLogin(val cookie: String, val session: String, val maxAgeDays: Int = 180, val user: User? = null)
+
+@Serializable
+data class Device(val id: String, val name: String, val createdAt: Long = 0, val lastSeen: Long = 0)
+
+@Serializable
+data class DevicesReply(val devices: List<Device> = emptyList())
+
+// /api/stats, the parts the TV shows.
+@Serializable
+data class StatsTotals(val listens: Int = 0, val minutes: Int = 0, val artists: Int = 0, val songs: Int = 0, val albums: Int = 0)
+
+@Serializable
+data class StatsArtist(val name: String, val listens: Int = 0, val minutes: Int = 0, val id: String? = null, val picture: String? = null)
+
+@Serializable
+data class StatsSong(val title: String, val artist: String, val listens: Int = 0, val albumId: String? = null, val cover: String? = null)
+
+@Serializable
+data class StatsAlbum(val title: String, val artist: String, val listens: Int = 0, val id: String? = null, val cover: String? = null)
+
+@Serializable
+data class StatsStreak(val days: Int = 0, val from: String = "", val to: String = "")
+
+@Serializable
+data class StatsDay(val day: String = "", val listens: Int = 0)
+
+// A round number reached: your Nth listen ("all"), an artist's Nth ("artist"), or the first
+// time you heard an artist ("first").
+@Serializable
+data class Milestone(val kind: String, val n: Int = 0, val artist: String? = null, val title: String = "", val at: Long = 0)
+
+@Serializable
+data class StatsFacts(
+    val daysListened: Int = 0, val perDay: Double = 0.0, val streak: StatsStreak = StatsStreak(),
+    val busiestDay: StatsDay? = null, val topHour: Int? = null, val newArtists: Int? = null, val milestones: List<Milestone> = emptyList(),
+)
+
+@Serializable
+data class Stats(
+    val period: String = "",
+    val years: List<Int> = emptyList(),
+    val totals: StatsTotals = StatsTotals(),
+    val artists: List<StatsArtist> = emptyList(),
+    val songs: List<StatsSong> = emptyList(),
+    val albums: List<StatsAlbum> = emptyList(),
+    val facts: StatsFacts = StatsFacts(),
+    val week: List<List<Int>> = emptyList(),
+)
+
+@Serializable
+data class LyricLine(val at: Long, val text: String)
+
+@Serializable
+data class Lyrics(val synced: List<LyricLine>? = null, val plain: String? = null, val instrumental: Boolean = false)
+
+@Serializable
+data class LyricsReply(val lyrics: Lyrics? = null)
+
+// Play on: a TV that's listening for your phone, and what it's playing.
+@Serializable
+data class RemoteTrack(val id: String, val title: String, val artist: String, val cover: String? = null, val durationS: Int? = null, val albumId: String? = null, val album: String? = null) {
+    fun asTrack() = Track(id = id, title = title, artist = artist, durationS = durationS, albumId = albumId.orEmpty(), album = album, cover = cover)
+}
+
+@Serializable
+data class RemoteState(
+    val playing: Boolean = false, val track: RemoteTrack? = null, val positionMs: Long = 0, val at: Long = 0,
+    val shuffle: Boolean = false, val repeat: String = "off", val preview: Boolean = false, val upNext: List<RemoteTrack> = emptyList(),
+    val volume: RemoteVolume? = null,
+)
+
+// The TV's volume in its own steps. fixed: it can only be stepped up or down (the sound goes
+// to a TV or amplifier that keeps the level), so there's no level to show.
+@Serializable
+data class RemoteVolume(val level: Int = 0, val max: Int = 15, val fixed: Boolean = false)
+
+@Serializable
+data class RemotePlayer(val id: String, val name: String, val state: RemoteState? = null, val ageMs: Long? = null)
+
+@Serializable
+data class RemotePlayers(val players: List<RemotePlayer> = emptyList())
+
+@Serializable
+data class RadioReply(val tracks: List<Track> = emptyList())

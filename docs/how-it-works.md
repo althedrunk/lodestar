@@ -13,7 +13,7 @@ Lodestar keeps no music on disk. Every song streams from Usenet through InfiniDy
 5. **Keep only what you starred.** Lodestar reads each file's tags and running time, which needs only the start of each file. It matches the files against the album's whole track list, keeps the songs you starred and removes the rest from InfiniDysk. A release that worked before is tried first for later stars on the same album.
 6. **Play.** The website and app stream the file from the Lodestar server, with seeking.
 
-If a release can't be streamed (a compressed RAR archive, or missing articles), Lodestar notes why and moves on to the next one. When every release has been tried, it searches again later. The Activity panel shows what it's doing.
+InfiniDysk can only stream files an archive stored as they are. Many music releases store the songs but compress the rip log, cue sheet or playlist that comes with them, and InfiniDysk then fails the whole import over that one file. When that happens Lodestar adds those kinds of file (`*.log`, `*.cue`, `*.txt`, `*.m3u` and the like, none of them media) to InfiniDysk's Blocked files setting and runs the import again, once. If a release can't be streamed for any other reason (the songs themselves compressed, or missing articles), Lodestar notes why and moves on to the next one. When every release has been tried, it searches again later. The Activity panel shows what it's doing.
 
 ## Matching files to songs
 

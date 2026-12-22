@@ -66,6 +66,8 @@ import com.aldarbs.lodestar.ui.screens.DiscoverScreen
 import com.aldarbs.lodestar.ui.screens.HomeScreen
 import com.aldarbs.lodestar.ui.screens.LibraryScreen
 import com.aldarbs.lodestar.ui.screens.NowPlaying
+import com.aldarbs.lodestar.ui.screens.RemotePlayer
+import com.aldarbs.lodestar.ui.screens.StatsScreen
 import com.aldarbs.lodestar.ui.screens.SearchScreen
 import com.aldarbs.lodestar.ui.screens.SettingsScreen
 import com.aldarbs.lodestar.ui.screens.SignInScreen
@@ -80,6 +82,7 @@ class Go(private val nav: NavHostController, private val openTab: (String) -> Un
     fun artist(id: String?) { if (!id.isNullOrEmpty()) nav.navigate("artist/${Uri.encode(id)}") }
     fun tab(route: String) = openTab(route)
     fun back() = nav.popBackStack()
+    fun stats() = nav.navigate("stats")
 }
 
 @Composable
@@ -92,6 +95,7 @@ fun Root(graph: Graph, activity: Activity) {
             Auth.Out -> SignInScreen(graph)
             is Auth.In -> Shell(graph, activity)
         }
+        if (auth is Auth.In) TvApproval(graph)
         Messages(graph)
     }
 }
@@ -162,6 +166,7 @@ private fun Shell(graph: Graph, activity: Activity) {
         }
     }
     LaunchedEffect(player.visible) { if (!player.visible) nowPlaying = false }
+    WatchPlayOn(graph)
 
     CompositionLocalProvider(LocalSaves provides saves) {
     Column(Modifier.fillMaxSize().background(c.bg)) {
@@ -194,12 +199,27 @@ private fun Shell(graph: Graph, activity: Activity) {
             }
             composable("album/{id}") { AlbumScreen(graph, go, Uri.decode(it.arguments?.getString("id") ?: "")) }
             composable("artist/{id}") { ArtistScreen(graph, go, Uri.decode(it.arguments?.getString("id") ?: "")) }
+            composable("stats") { StatsScreen(graph, go) }
         }
         // A solid strip behind the clock and battery, so pages don't scroll under them.
         Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(c.bg))
         }
-        if (player.visible) MiniPlayer(graph, onOpen = { nowPlaying = true })
+        val playOnTarget by graph.playOn.target.collectAsStateWithLifecycle()
+        when {
+            playOnTarget != null -> RemoteBar(graph)
+            player.visible -> MiniPlayer(graph, onOpen = { nowPlaying = true })
+            else -> PlayOnNudge(graph)
+        }
         BottomMenu(if (route == "tabs") tabRoute else route, go)
+    }
+
+    val remoteOpen by graph.playOn.remoteOpen.collectAsStateWithLifecycle()
+    AnimatedVisibility(
+        visible = remoteOpen,
+        enter = slideInVertically(tween(320)) { it } + fadeIn(tween(200)),
+        exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(200)),
+    ) {
+        RemotePlayer(graph, go, close = { graph.playOn.remoteOpen.value = false })
     }
 
     AnimatedVisibility(
@@ -225,6 +245,7 @@ private fun Shell(graph: Graph, activity: Activity) {
             onClose = { sheet = null },
         )
     }
+    PlayOnSheet(graph)
     }
 }
 
@@ -294,6 +315,8 @@ private fun MiniPlayer(graph: Graph, onOpen: () -> Unit) {
                 Icon(if (ui.playing || ui.loading) Icons.Pause else Icons.Play, if (ui.playing) "Pause" else "Play", tint = c.onAccent, modifier = Modifier.size(18.dp))
             }
             IconButton(Icons.Next, "Next", { graph.player.next() }, tint = c.ink)
+            val tvs by graph.playOn.players.collectAsStateWithLifecycle()
+            if (tvs.isNotEmpty()) IconButton(Icons.Tv, "Play on a TV", { graph.playOn.picking.value = true }, tint = c.muted)
         }
     }
 }

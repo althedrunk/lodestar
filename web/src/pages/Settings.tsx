@@ -289,6 +289,14 @@ const VISUALISER_DETAIL = {
   off: "No visualiser. The full-screen player stays still.",
 } as const;
 
+// What "If there's no copy of that kind" means for the quality picked (same words as the apps).
+function fallbackDetail(quality: string | null, fallback: string | undefined): string {
+  if (fallback !== "wait") return "Lodestar takes the best copy it can find instead, even an MP3.";
+  if (quality === "hires") return "Hi-Res FLAC first, then CD quality FLAC. If there's neither, Lodestar takes nothing and looks again every 12 hours.";
+  if (quality === "compact") return "Only an MP3 will do. If there isn't one, Lodestar takes nothing and looks again every 12 hours.";
+  return "Only FLAC will do. If there isn't one, Lodestar takes nothing and looks again every 12 hours.";
+}
+
 const QUALITIES: Array<{ value: QualityChoice; title: string; badge?: string; detail: string; size: string }> = [
   { value: "lossless", title: "Lossless", badge: "Recommended", detail: "CD quality FLAC. Exactly what's on the disc.", size: "About 300 MB an album" },
   { value: "hires", title: "Hi-Res", detail: "24-bit FLAC where it exists, CD quality where it doesn't. Most ears won't hear the difference.", size: "Up to 1–2 GB an album" },
@@ -307,7 +315,6 @@ function QualitySettings() {
   }
 
   const quality = prefs?.quality ?? null;
-  const kind = quality === "compact" ? "an MP3" : quality === "hires" ? "a FLAC" : "a lossless";
   return (
     <Block id="quality" title="Quality" intro="Which kind of copy Lodestar looks for first when you star something.">
       <div className="qualities" role="radiogroup" aria-label="Preferred quality">
@@ -323,9 +330,7 @@ function QualitySettings() {
           </button>
         ))}
       </div>
-      <Row title="If there's no copy of that kind" detail={prefs?.fallback === "wait"
-        ? `Lodestar waits for ${kind} copy and looks again every 12 hours.`
-        : "Lodestar plays the best copy it can find instead."}>
+      <Row title="If there's no copy of that kind" detail={fallbackDetail(quality, prefs?.fallback)}>
         <Segmented label="If there's no copy of that kind" value={prefs?.fallback ?? "next-best"} onChange={(fallback) => void save({ fallback })}
           options={[{ value: "next-best", label: "Next best" }, { value: "wait", label: "Keep waiting" }]} />
       </Row>
@@ -337,6 +342,9 @@ function QualitySettings() {
 const DISCOVER_PARTS: Record<DiscoverSectionId, { title: string; detail: string }> = {
   new: { title: "New from your artists", detail: "Recent albums and singles from artists you star and play." },
   picks: { title: "Songs picked for you", detail: "A fresh mix each day from your favourite artists' circles." },
+  favourites: { title: "Loved elsewhere", detail: "Your most played songs from imported history that aren't in your stars yet." },
+  moment: { title: "Your time of the week", detail: "What you play most on weekday mornings, weekend nights and so on, for right now." },
+  forgotten: { title: "Forgotten favourites", detail: "Songs you played loads, but not for over a year." },
   similar: { title: "Artists like yours", detail: "Similar artists you haven't starred yet." },
   charts: { title: "What's big right now", detail: "The albums chart, for a look outside your usual taste." },
 };

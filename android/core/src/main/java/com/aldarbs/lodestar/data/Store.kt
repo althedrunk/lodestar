@@ -7,15 +7,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-val DEFAULT_SERVER: String = com.aldarbs.lodestar.BuildConfig.DEFAULT_SERVER
-
 data class Look(val theme: String, val accent: String)
 
-class Store(context: Context) {
+// defaultServer: the address to use before one is set (debug builds point at the stand-in).
+class Store(context: Context, private val defaultServer: String = "") {
     private val prefs = context.getSharedPreferences("lodestar", Context.MODE_PRIVATE)
 
     var server: String
-        get() = prefs.getString("server", null) ?: DEFAULT_SERVER
+        get() = prefs.getString("server", null) ?: defaultServer
         set(value) = prefs.edit { putString("server", value.trimEnd('/')) }
 
     var cookies: Set<String>
@@ -62,6 +61,33 @@ class Store(context: Context) {
     fun setEvenVolume(on: Boolean) {
         prefs.edit { putBoolean("evenVolume", on) }
         _evenVolume.value = on
+    }
+
+    // When what you queued runs out, carry on with more of your songs like the last ones.
+    private val _keepGoing = MutableStateFlow(prefs.getBoolean("keepGoing", true))
+    val keepGoing: StateFlow<Boolean> = _keepGoing.asStateFlow()
+
+    fun setKeepGoing(on: Boolean) {
+        prefs.edit { putBoolean("keepGoing", on) }
+        _keepGoing.value = on
+    }
+
+    // Crossfade between songs, in seconds (0: off, songs run straight into each other).
+    private val _crossfade = MutableStateFlow(prefs.getInt("crossfade", 0))
+    val crossfade: StateFlow<Int> = _crossfade.asStateFlow()
+
+    fun setCrossfade(seconds: Int) {
+        prefs.edit { putInt("crossfade", seconds) }
+        _crossfade.value = seconds
+    }
+
+    // Lyrics in the full player: stays on or off until you change it.
+    private val _lyrics = MutableStateFlow(prefs.getBoolean("lyrics", false))
+    val lyrics: StateFlow<Boolean> = _lyrics.asStateFlow()
+
+    fun setLyrics(on: Boolean) {
+        prefs.edit { putBoolean("lyrics", on) }
+        _lyrics.value = on
     }
 
     private val _look = MutableStateFlow(Look(prefs.getString("theme", "night")!!, prefs.getString("accent", "polar")!!))

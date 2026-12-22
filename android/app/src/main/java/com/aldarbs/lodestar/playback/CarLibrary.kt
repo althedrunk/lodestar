@@ -1,18 +1,24 @@
 // What Android Auto (and other media browsers) see: your stars, your albums and what's
 // downloaded, as lists on the car's screen, plus search and "Play ... on Lodestar" by voice.
 // Every song id says which list it came from ("albums/dz:1|dz:2"), so pressing a song plays
-// the whole list from that song, as in the app.
+// the whole list from that song, as in the app. It also adds a shuffle button to the car's
+// player (and the phone's media controls), which plain prev/play/next don't include.
 package com.aldarbs.lodestar.playback
 
 import android.os.Bundle
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.LibraryResult
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.aldarbs.lodestar.Auth
 import com.aldarbs.lodestar.Graph
 import com.aldarbs.lodestar.data.Track
@@ -24,6 +30,24 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.guava.future
 
 class CarLibrary(private val graph: Graph, private val scope: CoroutineScope) : MediaLibrarySession.Callback {
+
+    // Every controller (Android Auto, the notification, Bluetooth) may send the shuffle command.
+    override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
+        MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            .setAvailableSessionCommands(
+                MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(SHUFFLE).build(),
+            )
+            .build()
+
+    override fun onCustomCommand(
+        session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle,
+    ): ListenableFuture<SessionResult> {
+        if (customCommand.customAction != SHUFFLE.customAction) {
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+        }
+        graph.player.toggleShuffle()
+        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+    }
 
     override fun onGetLibraryRoot(
         session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?,
@@ -225,5 +249,15 @@ class CarLibrary(private val graph: Graph, private val scope: CoroutineScope) : 
         const val ALBUM = "album:"
         const val SEARCH = "search:"
         private const val DOWNLOAD_STATUS = "android.media.extra.DOWNLOAD_STATUS"
+
+        val SHUFFLE = SessionCommand("com.aldarbs.lodestar.SHUFFLE", Bundle.EMPTY)
+
+        // The shuffle button, lit when shuffle is on. PlaybackService swaps it as shuffle changes.
+        @OptIn(UnstableApi::class)
+        fun shuffleButton(on: Boolean): CommandButton =
+            CommandButton.Builder(if (on) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF)
+                .setDisplayName(if (on) "Shuffle on" else "Shuffle off")
+                .setSessionCommand(SHUFFLE)
+                .build()
     }
 }
