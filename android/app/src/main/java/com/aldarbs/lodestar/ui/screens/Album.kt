@@ -45,6 +45,7 @@ import com.aldarbs.lodestar.ui.Icons
 import com.aldarbs.lodestar.ui.Loading
 import com.aldarbs.lodestar.ui.Ls
 import com.aldarbs.lodestar.ui.LsButton
+import com.aldarbs.lodestar.ui.PlaylistAsk
 import com.aldarbs.lodestar.ui.Problem
 import com.aldarbs.lodestar.ui.TrackRow
 import com.aldarbs.lodestar.ui.Type
@@ -143,6 +144,11 @@ fun AlbumScreen(graph: Graph, go: Go, id: String) {
                         (if (allStarred) "All ${plural(tracks.size, "song")} in your stars" else "$starredCount of ${plural(tracks.size, "song")} in your stars") +
                             (if (fmt.isNotEmpty()) ". " + fmt.joinToString(" · ") + "." else "."),
                         style = Type.body, color = c.muted,
+                    )
+                    Text(
+                        if (starredCount == 1) "Add it to a playlist" else "Add them to a playlist", style = Type.bodyStrong, color = c.accent,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                            .clickable { graph.addTo.value = PlaylistAsk(tracks.filter { it.starred }, album.title) }.padding(vertical = 8.dp),
                     )
                     if (saved.state != SaveState.None && saves != null) {
                         Spacer(Modifier.height(4.dp))

@@ -88,6 +88,8 @@ fun PlayerScreen(graph: TvGraph, go: Go) {
     val queueButton = remember { FocusRequester() }
     val lyricsButton = remember { FocusRequester() }
     var queueOpen by remember { mutableStateOf(false) }
+    val addButton = remember { FocusRequester() }
+    var adding by remember { mutableStateOf(false) }
     val track = ui.current
     LaunchedEffect(track != null) { runCatching { play.requestFocus() } }
     // Turning lyrics on or off moves the buttons, so keep focus on the Lyrics button.
@@ -166,6 +168,7 @@ fun PlayerScreen(graph: TvGraph, go: Go) {
                             when (ui.repeat) { Player.REPEAT_MODE_ONE -> "Repeat: this song"; Player.REPEAT_MODE_ALL -> "Repeat: all"; else -> "Repeat: off" },
                             size = EXTRA, lit = ui.repeat != Player.REPEAT_MODE_OFF,
                         ) { graph.player.cycleRepeat() }
+                        if (isStarred) RoundButton(Icons.AddTo, "Add to playlist", size = EXTRA, lit = adding, modifier = Modifier.focusRequester(addButton)) { adding = true }
                     }
                 }
                 Row(Modifier.align(Alignment.TopCenter), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
@@ -179,6 +182,12 @@ fun PlayerScreen(graph: TvGraph, go: Go) {
                     RoundButton(Icons.Expand, "Full screen", size = EXTRA) { go.fullScreen() }
                     if (track.albumId.isNotEmpty() && !ui.preview) RoundButton(Icons.Library, "Go to album", size = EXTRA) { go.album(track.albumId) }
                 }
+            }
+        }
+        if (adding) {
+            AddToPanel(graph, go, track, Modifier.align(Alignment.CenterEnd)) {
+                adding = false
+                runCatching { addButton.requestFocus() }
             }
         }
         if (queueOpen) {

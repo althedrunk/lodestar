@@ -1,5 +1,6 @@
-// Your stars: everything you've starred, newest first, as songs (the default) or by album. Play
-// all or shuffle it, play a song or open an album, or hold OK to take it out of your stars.
+// Your stars: everything you've starred, newest first, as songs (the default) or by album, and
+// the playlists made from them. Play all or shuffle it, play a song or open an album, or hold OK
+// to take it out of your stars.
 package com.aldarbs.lodestar.tv.ui
 
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +41,9 @@ fun StarsScreen(graph: TvGraph, go: Go) {
     val c = Ls.colors
     val library by graph.library.collectAsStateWithLifecycle()
     val view by graph.starsView.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { graph.refreshLibrary() }
+    val playlists by graph.playlists.state.collectAsStateWithLifecycle()
+    val starred by graph.starred.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { graph.refreshLibrary(); graph.playlists.refreshSoon() }
     val first = remember { FocusRequester() }
     val removed by graph.removed.collectAsStateWithLifecycle()
     // What you take out stays on the page, dimmed, until you leave, so a held OK by mistake can be
@@ -64,7 +67,7 @@ fun StarsScreen(graph: TvGraph, go: Go) {
     }
     val ready = remember(tracks, view) {
         val live = tracks.orEmpty().filter { it.starred && it.ready }
-        if (view == "songs") live.sortedByDescending { it.starredAt ?: 0L }
+        if (view != "albums") live.sortedByDescending { it.starredAt ?: 0L }
         else albums.flatMap { a -> a.tracks.filter { it.starred && it.ready } }
     }
     val waiting = remember(tracks) { tracks.orEmpty().count { it.starred && !it.ready } }
@@ -95,11 +98,20 @@ fun StarsScreen(graph: TvGraph, go: Go) {
                         Box(Modifier.width(24.dp))
                         PillButton("Songs", filled = view == "songs", icon = if (view == "songs") Icons.Tick else null) { graph.setStarsView("songs") }
                         PillButton("Albums", filled = view == "albums", icon = if (view == "albums") Icons.Tick else null) { graph.setStarsView("albums") }
+                        PillButton("Playlists", filled = view == "playlists", icon = if (view == "playlists") Icons.Tick else null) { graph.setStarsView("playlists") }
                     }
                 }
             }
         }
-        if (view == "songs") {
+        if (view == "playlists") {
+            item(key = "new") {
+                Tile(null, "New playlist", "From your stars", art = { IconCover(Icons.Plus, 160.dp) }) { go.namePlaylist(null, emptyList()) }
+            }
+            items(playlists.list, key = { "playlist${it.id}" }) { p ->
+                val inIt = p.songs(library.orEmpty(), starred)
+                Tile(null, p.name, playlistLine(inIt), art = { PlaylistCover(inIt, 160.dp) }) { go.playlist(p.id) }
+            }
+        } else if (view == "songs") {
             items(songs, key = { "song" + it.id }, span = { GridItemSpan(maxLineSpan) }) { t ->
                 val gone = !t.starred
                 SongRow(

@@ -3,6 +3,7 @@
 package com.aldarbs.lodestar.tv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -141,17 +142,18 @@ fun Cover(url: String?, size: Dp, shape: Shape = RoundedCornerShape(14.dp), modi
     )
 }
 
-// A cover with its title and a second line, for rows and grids.
+// A cover with its title and a second line, for rows and grids. art: something else to draw in
+// the cover's place.
 @Composable
 fun Tile(
     cover: String?, title: String, sub: String?, modifier: Modifier = Modifier, size: Dp = 160.dp, round: Boolean = false,
-    starred: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
+    starred: Boolean = false, onLongClick: (() -> Unit)? = null, art: (@Composable () -> Unit)? = null, onClick: () -> Unit,
 ) {
     val c = Ls.colors
     val shape = if (round) CircleShape else RoundedCornerShape(14.dp)
     Column(Modifier.width(size), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start) {
         Box(modifier.tvPick(shape, grow = 1.08f, onLongClick = onLongClick, onClick = onClick)) {
-            Cover(cover, size, shape)
+            if (art != null) art() else Cover(cover, size, shape)
             if (starred) {
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(8.dp).size(30.dp).clip(CircleShape).background(c.bg.copy(alpha = 0.75f)),
@@ -162,6 +164,16 @@ fun Tile(
         Text(title, style = BodyStrong.copy(fontSize = 15.sp), color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (sub != null) Text(sub, style = Body.copy(fontSize = 13.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+// The round tick at the end of a row you can choose: filled when it's chosen.
+@Composable
+fun PickTick(on: Boolean) {
+    val c = Ls.colors
+    Box(
+        Modifier.size(28.dp).clip(CircleShape).then(if (on) Modifier.background(c.accent) else Modifier.border(2.dp, c.lineStrong, CircleShape)),
+        contentAlignment = Alignment.Center,
+    ) { if (on) Icon(Icons.Tick, "Chosen", tint = c.onAccent, modifier = Modifier.size(16.dp)) }
 }
 
 @Composable

@@ -1,7 +1,7 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 // The signed-in app: a rail down the left (Home, Search, Discover, Your stars, Stats, and
-// Settings at the foot) and the page beside it. Album and artist pages open on top of the
+// Settings at the foot) and the page beside it. Album, artist and playlist pages open on top of the
 // page you came from; Back closes them, then returns to Home. The player and Full screen
 // open over everything.
 package com.aldarbs.lodestar.tv.ui
@@ -67,6 +67,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aldarbs.lodestar.data.Track
 import com.aldarbs.lodestar.tv.TvAuth
 import com.aldarbs.lodestar.tv.TvGraph
 import com.aldarbs.lodestar.ui.Icons
@@ -139,6 +140,10 @@ sealed interface Route {
     data class Artist(val id: String) : Route
     data object Player : Route
     data object FullScreen : Route
+    data class Playlist(val id: Int) : Route
+    // Choosing songs for a playlist, and naming a new one (made with these songs in it) or an old one.
+    data class PickSongs(val id: Int) : Route
+    data class NamePlaylist(val id: Int?, val songs: List<Track>) : Route
     data class Recap(val stats: com.aldarbs.lodestar.data.Stats) : Route
 }
 
@@ -146,6 +151,7 @@ sealed interface Route {
 class Go(
     val album: (String) -> Unit, val artist: (String) -> Unit, val player: () -> Unit, val fullScreen: () -> Unit,
     val recap: (com.aldarbs.lodestar.data.Stats) -> Unit,
+    val playlist: (Int) -> Unit, val pickSongs: (Int) -> Unit, val namePlaylist: (Int?, List<Track>) -> Unit, val back: () -> Unit,
 )
 
 // One page or layer in the back stack; `n` tells apart two visits to the same album.
@@ -157,17 +163,6 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
     val stack = remember { mutableStateListOf<Entry>() }
     var count by remember { mutableIntStateOf(0) }
     fun push(route: Route) { stack.add(Entry(++count, route)) }
-    val go = remember {
-        Go(
-            album = { push(Route.Album(it)) },
-            artist = { push(Route.Artist(it)) },
-            player = { if (stack.lastOrNull()?.route != Route.Player) push(Route.Player) },
-            fullScreen = { push(Route.FullScreen) },
-            recap = { push(Route.Recap(it)) },
-        )
-    }
-    // Something started from your phone (Play on): show the player.
-    LaunchedEffect(Unit) { graph.remote.played.collect { go.player() } }
     // Each page keeps its scroll and what was focused while another opens over it, so Back lands
     // you where you were.
     val saved = rememberSaveableStateHolder()
@@ -177,6 +172,21 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
         saved.removeState("e${gone.n}")
         memories.remove("e${gone.n}")
     }
+    val go = remember {
+        Go(
+            album = { push(Route.Album(it)) },
+            artist = { push(Route.Artist(it)) },
+            player = { if (stack.lastOrNull()?.route != Route.Player) push(Route.Player) },
+            fullScreen = { push(Route.FullScreen) },
+            recap = { push(Route.Recap(it)) },
+            playlist = { push(Route.Playlist(it)) },
+            pickSongs = { push(Route.PickSongs(it)) },
+            namePlaylist = { id, songs -> push(Route.NamePlaylist(id, songs)) },
+            back = { if (stack.isNotEmpty()) pop() },
+        )
+    }
+    // Something started from your phone (Play on): show the player.
+    LaunchedEffect(Unit) { graph.remote.played.collect { go.player() } }
     BackHandler(enabled = stack.isNotEmpty() || tab != Tab.Home) {
         if (stack.isNotEmpty()) pop() else tab = Tab.Home
     }
@@ -199,6 +209,9 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
                     when (val route = top?.route) {
                         is Route.Album -> AlbumScreen(graph, go, route.id)
                         is Route.Artist -> ArtistScreen(graph, go, route.id)
+                        is Route.Playlist -> PlaylistScreen(graph, go, route.id)
+                        is Route.PickSongs -> PickSongsScreen(graph, go, route.id)
+                        is Route.NamePlaylist -> NamePlaylistScreen(graph, go, route.id, route.songs)
                         else -> when (tab) {
                             Tab.Home -> HomeScreen(graph, go)
                             Tab.Search -> SearchScreen(graph, go)

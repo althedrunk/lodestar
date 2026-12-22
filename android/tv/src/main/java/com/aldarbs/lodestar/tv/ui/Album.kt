@@ -107,11 +107,13 @@ private fun playOrPreview(graph: TvGraph, go: Go, t: Track, ready: List<Track>, 
     }
 }
 
-// One song in a list: its number, title, a star if it's yours, and its length.
+// One song in a list: its number, title, a star if it's yours, its length, and a tick where
+// you're choosing songs.
 @Composable
 fun SongRow(
     number: String, title: String, sub: String?, length: String, starred: Boolean, note: String? = null,
-    modifier: Modifier = Modifier, cover: String? = null, showCover: Boolean = false, onLongClick: () -> Unit, onClick: () -> Unit,
+    modifier: Modifier = Modifier, cover: String? = null, showCover: Boolean = false, tick: Boolean? = null,
+    onLongClick: () -> Unit, onClick: () -> Unit,
 ) {
     val c = Ls.colors
     val (source, focused) = rememberFocus()
@@ -132,6 +134,7 @@ fun SongRow(
         if (note != null) Text(note, style = Body.copy(fontSize = 14.sp), color = c.muted)
         if (starred) Icon(Icons.StarFilled, "Starred", tint = c.accent, modifier = Modifier.size(18.dp))
         Text(length, style = Body.copy(fontSize = 15.sp), color = c.muted, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.widthIn(min = 48.dp))
+        if (tick != null) PickTick(tick)
     }
 }
 

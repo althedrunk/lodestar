@@ -31,9 +31,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aldarbs.lodestar.Graph
+import com.aldarbs.lodestar.data.Playlist
 import com.aldarbs.lodestar.data.Track
+import com.aldarbs.lodestar.data.matches
+import com.aldarbs.lodestar.data.searchWords
 import com.aldarbs.lodestar.ui.Cover
 import com.aldarbs.lodestar.ui.Go
 import com.aldarbs.lodestar.ui.Icons
@@ -41,6 +45,11 @@ import com.aldarbs.lodestar.ui.Lede
 import com.aldarbs.lodestar.ui.Loading
 import com.aldarbs.lodestar.ui.Ls
 import com.aldarbs.lodestar.ui.LsButton
+import com.aldarbs.lodestar.ui.IconCover
+import com.aldarbs.lodestar.ui.PlaylistAsk
+import com.aldarbs.lodestar.ui.PlaylistCover
+import com.aldarbs.lodestar.ui.Problem
+import com.aldarbs.lodestar.ui.playlistMeta
 import com.aldarbs.lodestar.ui.Tile
 import com.aldarbs.lodestar.ui.TrackRow
 import com.aldarbs.lodestar.ui.Type
@@ -55,15 +64,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
-import java.text.Normalizer
-
-// Searching your stars: every word has to be in the song, artist or album name, ignoring
-// case and accents, so "beyonce halo" finds Halo by Beyoncé.
-private fun plain(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKD).replace(Regex("\\p{M}+"), "").lowercase()
-private fun Track.matches(words: List<String>): Boolean {
-    val hay = plain("$title $artist ${album ?: ""}")
-    return words.all { it in hay }
-}
 
 // What the songs that pass really are (as on the website). Hi-Res takes CD quality where no
 // 24-bit copy exists, so it says how many of each there are.
@@ -100,7 +100,8 @@ fun LibraryScreen(graph: Graph, go: Go) {
     val wantTab by graph.libraryTab.collectAsStateWithLifecycle()
     LaunchedEffect(wantTab) { wantTab?.let { tab = it; graph.libraryTab.value = null } }
     var query by rememberSaveable { mutableStateOf("") }
-    val words = plain(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val words = searchWords(query)
+    val playlists by graph.playlists.state.collectAsStateWithLifecycle()
     val savedSongs = downloads.saved.values.sortedByDescending { it.savedAt }.map { it.track.copy(starred = true) }
         .filter { lib.offline || it.id in lib.starred }
         .filter { words.isEmpty() || it.matches(words) }
@@ -138,7 +139,7 @@ fun LibraryScreen(graph: Graph, go: Go) {
             Box(Modifier.fillMaxWidth()) {
                 Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp).fillMaxWidth().height(1.dp).background(c.line))
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                    for ((id, label) in listOf("songs" to "Songs", "albums" to "Albums", "artists" to "Artists", "quality" to "Quality", "saved" to "Downloaded")) {
+                    for ((id, label) in listOf("songs" to "Songs", "albums" to "Albums", "artists" to "Artists", "playlists" to "Playlists", "quality" to "Quality", "saved" to "Downloaded")) {
                         Column(Modifier.clickable { tab = id }) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(label, style = Type.row, color = if (tab == id) c.ink else c.faint)
@@ -155,7 +156,7 @@ fun LibraryScreen(graph: Graph, go: Go) {
                     }
                 }
             }
-            if (allSongs.isNotEmpty() || savedSongs.isNotEmpty() || query.isNotEmpty()) {
+            if (tab != "playlists" && (allSongs.isNotEmpty() || savedSongs.isNotEmpty() || query.isNotEmpty())) {
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Field(query, { query = it }, "Search your stars", Modifier.weight(1f), imeAction = ImeAction.Search)
@@ -163,7 +164,7 @@ fun LibraryScreen(graph: Graph, go: Go) {
                 }
             }
             Spacer(Modifier.height(10.dp))
-            if (words.isNotEmpty() && (if (tab == "saved") savedSongs.isEmpty() else songs.isEmpty())) {
+            if (tab != "playlists" && words.isNotEmpty() && (if (tab == "saved") savedSongs.isEmpty() else songs.isEmpty())) {
                 Spacer(Modifier.height(8.dp))
                 Lede("Nothing ${if (tab == "saved") "downloaded" else "in your stars"} matches \u201c${query.trim()}\u201d.")
             }
@@ -207,6 +208,30 @@ fun LibraryScreen(graph: Graph, go: Go) {
                 }
             }
             items(savedSongs, key = { "saved-" + it.id }) { t -> SongLine(graph, t, savedSongs, player.current?.id == t.id, player.playing) }
+            return@LazyColumn
+        }
+        if (tab == "playlists") {
+            if (!playlists.loaded) {
+                item { if (playlists.failed) Problem("Couldn't load your playlists.", { graph.playlists.refreshSoon() }) else Loading() }
+                return@LazyColumn
+            }
+            if (playlists.list.isEmpty()) item {
+                Lede("Put songs from your stars together in any order you like. Make one here, or hold any starred song to add it to one.")
+                Spacer(Modifier.height(18.dp))
+            }
+            // The first tile makes a new one.
+            items((listOf<Playlist?>(null) + playlists.list).chunked(2), key = { row -> "pl-${row.first()?.id}" }) { row ->
+                Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    for (p in row) {
+                        if (p == null) PlaylistTile("New playlist", null, { graph.addTo.value = PlaylistAsk(emptyList(), "") }, Modifier.weight(1f)) { IconCover(Icons.Plus, Modifier.fillMaxWidth()) }
+                        else {
+                            val inIt = p.songs(lib.tracks, lib.starred)
+                            PlaylistTile(p.name, playlistMeta(inIt), { go.playlist(p.id) }, Modifier.weight(1f)) { PlaylistCover(inIt, Modifier.fillMaxWidth()) }
+                        }
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
             return@LazyColumn
         }
         if (allSongs.isEmpty()) {
@@ -260,6 +285,17 @@ fun LibraryScreen(graph: Graph, go: Go) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PlaylistTile(title: String, sub: String?, onClick: () -> Unit, modifier: Modifier, cover: @Composable () -> Unit) {
+    val c = Ls.colors
+    Column(modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick)) {
+        cover()
+        Spacer(Modifier.height(10.dp))
+        Text(title, style = Type.row.copy(fontSize = 15.sp), color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (sub != null) Text(sub, style = Type.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
