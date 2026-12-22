@@ -94,115 +94,44 @@ adb("push", prefs, "/data/local/tmp/lodestar.xml");
 adb("shell", "chmod 644 /data/local/tmp/lodestar.xml");
 adb("shell", `run-as ${PKG} sh -c 'mkdir -p shared_prefs && cp /data/local/tmp/lodestar.xml shared_prefs/lodestar.xml'`);
 const launch = () => adb("shell", "am", "start", "-n", `${PKG}/.TvActivity`);
-launch();
 
 const tv = async () => (await call(owner, "GET", "/api/remote/players")).body.players[0];
-const { id } = await until("the TV to connect", tv, 90_000);
-const phone = (body) => call(owner, "POST", `/api/remote/players/${id}`, body);
-const queue = (s) => s.upNext.map((t) => t.id);
-const settled = (what, check) => until(what, async () => { const s = (await tv())?.state; return s && check(s) ? s : null; });
 
-await phone({ action: "play", trackIds: monkeys.map((t) => t.id), startId: monkeys[0].id });
-await settled("the first song", (s) => s.playing && s.track?.id === monkeys[0].id && s.upNext.length === 4);
-await shot("01-player", 4000);
-
-// Up next, then the button above the songs, then the code.
-await key("DPAD_RIGHT", "DPAD_RIGHT", "DPAD_CENTER");
-await shot("02-up-next");
-await key("DPAD_UP");
-await shot("03-up-next-guest-button", 500);
-await key("DPAD_CENTER");
-await until("the TV to turn guests on", () => readFileSync(log, "utf8").includes("Guest link turned on"));
-await shot("04-code", 2500);
-const link = (await call(tvCookie, "POST", "/api/remote/guests")).body;
-const code = (file) => execFileSync("zbarimg", ["--raw", "-q", path.join(out, file)]).toString().trim();
-assert.equal(code("04-code.png"), `http://10.0.2.2:${PORT}${link.path}`, "the code on the TV reads as the link");
-
-const join = async (name) => (await call(null, "POST", "/api/guest/join", { token: link.path.split("#")[1], name })).cookie;
-const [mia, leo] = [await join("Mia"), await join("Leo")];
-const add = (who, song) => call(who, "POST", `/api/guest/songs/${song.id}`);
-
-// A song that wasn't queued, and one that was due later: both play next, in the order added.
-const last = monkeys[4];
-assert.equal((await add(mia, picked)).status, 200);
-await settled("Mia's song", (s) => s.upNext[0]?.id === picked.id && s.upNext[0].by === "Mia");
-await shot("05-added-note", 0);
-assert.equal((await add(leo, last)).status, 200);
-const wanted = [picked, last, ...monkeys.slice(1, 4)].map((t) => t.id);
-let s = await settled("Leo's song", (x) => x.upNext[1]?.id === last.id);
-assert.deepEqual(queue(s), wanted);
-
-// Shuffle and back: guests' songs stay next.
-await phone({ action: "shuffle", on: true });
-s = await settled("shuffle on", (x) => x.shuffle);
-assert.deepEqual(queue(s).slice(0, 2), wanted.slice(0, 2));
-assert.equal(s.upNext.length, 5);
-await phone({ action: "shuffle", on: false });
-s = await settled("shuffle off", (x) => !x.shuffle);
-assert.deepEqual(queue(s), wanted);
-
-// The code stays in the corner of Full screen, and scans there too.
-await key("DPAD_CENTER");
-await shot("06-full-screen", 3000);
-assert.equal(code("06-full-screen.png"), `http://10.0.2.2:${PORT}${link.path}`, "the corner code reads as the link");
-await key("BACK", "BACK");
-await shot("07-up-next-with-guests", 1000);
-await key("BACK");
-
-// Starting something else keeps what guests are waiting for.
-await phone({ action: "play", trackIds: impala.map((t) => t.id), startId: impala[1].id });
-s = await settled("the other album", (x) => x.track?.id === impala[1].id && x.upNext.length === 5);
-assert.deepEqual(queue(s), [picked, last, ...impala.slice(2)].map((t) => t.id));
-
-await phone({ action: "next" });
-s = await settled("Mia's song to play", (x) => x.track?.id === picked.id);
-assert.equal(s.track.by, "Mia");
-assert.equal(s.upNext[0].id, last.id);
-await shot("08-guest-song-playing", 2500);
-assert.equal((await call(mia, "DELETE", `/api/guest/songs/${last.id}`)).status, 403, "only your own song comes out");
-assert.equal((await call(leo, "DELETE", `/api/guest/songs/${last.id}`)).status, 200);
-s = await settled("Leo's song to go", (x) => x.upNext[0]?.id !== last.id);
-assert.deepEqual(queue(s), impala.slice(2).map((t) => t.id));
-
-// The sleep timer set to the end of the album: a guest's song in the middle doesn't end it early.
-await phone({ action: "play", trackIds: [...monkeys.slice(0, 2), impala[0]].map((t) => t.id), startId: monkeys[0].id });
-await settled("the album again", (x) => x.track?.id === monkeys[0].id && x.playing);
-await phone({ action: "sleep", sleep: "album" });
-await settled("the sleep timer", (x) => x.sleep?.mode === "album");
-assert.equal((await add(mia, by("Daft Punk")[0])).status, 200);
-await settled("the song in the album", (x) => x.upNext[0]?.id === by("Daft Punk")[0].id);
-const toTheEnd = () => phone({ action: "seek", positionMs: (secs - 4) * 1000 });
-await toTheEnd();
-await settled("the guest's song mid-album", (x) => x.playing && x.track?.id === by("Daft Punk")[0].id);
-await toTheEnd();
-await settled("back to the album", (x) => x.playing && x.track?.id === monkeys[1].id);
-await toTheEnd();
-await settled("the album's end to stop it", (x) => !x.playing && !x.sleep);
-assert.equal((await tv()).state.track.id, monkeys[1].id, "it stopped on the album's last song");
-await phone({ action: "play", trackIds: impala.map((t) => t.id), startId: impala[1].id });
-await settled("the other album again", (x) => x.playing && x.track?.id === impala[1].id);
-
-// Paused, with the TV showing something else: guests can't start it up.
-await phone({ action: "pause" });
-await settled("a pause", (x) => !x.playing);
-assert.equal((await add(leo, last)).status, 200, "paused on screen still takes songs");
-s = await settled("the song while paused", (x) => x.upNext[0]?.id === last.id);
-assert.equal(s.playing, false, "adding never un-pauses");
-await key("HOME");
-await settled("the TV's home screen", (x) => !x.onScreen);
-assert.equal((await add(mia, by("Radiohead")[0])).status, 409);
-
-// Opened again with nothing queued: the link is still on, and the first song added starts.
-adb("shell", "am", "force-stop", PKG);
-await until("the TV to go", async () => !(await tv()));
-launch();
-await settled("the TV back", (x) => x.onScreen && !x.track);
-assert.equal((await add(mia, picked)).status, 200);
-await settled("music from nothing", (x) => x.playing && x.track?.id === picked.id && x.track.by === "Mia");
-await shot("09-started-by-a-guest", 1000);
-
-// Turned off: guests are out at once.
-await call(tvCookie, "DELETE", "/api/remote/guests");
-assert.equal((await call(mia, "GET", "/api/guest/now")).status, 410);
-console.log("Everything checked out");
-process.exit(0);
+// TEMPORARY: only opening the guests' code, over and over from a cold start, until it gets stuck.
+const opened = () => readFileSync(log, "utf8").split("Guest link turned on").length - 1;
+const sh = (cmd) => { try { return adb("shell", cmd).toString().trim(); } catch (e) { return String(e.message); } };
+let bad = 0;
+for (let n = 1; n <= 8 && !bad; n++) {
+  if (n > 1) {
+    adb("shell", "am", "force-stop", PKG);
+    await until("the TV to go", async () => !(await tv()));
+    sh(`pm clear ${PKG}`); sh(`cmd package compile --reset ${PKG}`);
+    adb("shell", `run-as ${PKG} sh -c 'mkdir -p shared_prefs && cp /data/local/tmp/lodestar.xml shared_prefs/lodestar.xml'`);
+  }
+  sh("logcat -b events -c"); sh("logcat -c");
+  launch();
+  const { id } = await until("the TV to connect", tv, 90_000);
+  const phone = (body) => call(owner, "POST", `/api/remote/players/${id}`, body);
+  await phone({ action: "play", trackIds: monkeys.map((t) => t.id), startId: monkeys[0].id });
+  await until("the first song", async () => { const x = (await tv())?.state; return x?.playing && x.track?.id === monkeys[0].id; });
+  await wait(4000);
+  const before = opened();
+  const frames = [["a-start", adb("exec-out", "screencap", "-p")]];
+  console.log(`Go ${n}: ${sh("date +%T.%N")} touch mode: ${sh("dumpsys window | grep -i -m3 touchmode")}`);
+  for (const k of ["DPAD_RIGHT", "DPAD_RIGHT", "DPAD_CENTER", "DPAD_UP", "DPAD_CENTER"]) {
+    const at = sh("date +%T.%N");
+    await key(k);
+    const x = (await tv())?.state;
+    console.log(`  ${k} at ${at}: playing ${x?.playing}, song ${x?.track?.id === monkeys[0].id ? "same" : x?.track?.title}`);
+    frames.push([`${"bcdef"[frames.length - 1]}-${k}`, adb("exec-out", "screencap", "-p")]);
+  }
+  await wait(4000);
+  if (opened() > before) { console.log(`Go ${n}: opened`); await call(tvCookie, "DELETE", "/api/remote/guests"); continue; }
+  bad = n;
+  console.log(`Go ${n}: STUCK`);
+  for (const [name, png] of frames) writeFileSync(path.join(out, `stuck-${name}.png`), png);
+  console.log(sh("logcat -b events -d -v time | grep -E 'input_focus|wm_|am_' | tail -60"));
+  console.log(sh(`logcat -d -v time | grep -iE 'lodestar|InputDispatcher|ANR|Choreographer|tvlauncher|channel' | tail -60`));
+}
+console.log(bad ? "Stuck once" : "Never stuck");
+process.exit(bad ? 1 : 0);
