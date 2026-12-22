@@ -129,6 +129,10 @@ class Api(private val http: OkHttpClient, private val store: Store, private val 
     suspend fun players(): List<RemotePlayer> = get<RemotePlayers>("/api/remote/players").players
     suspend fun command(playerId: String, body: JsonObject) { call("/api/remote/players/${seg(playerId)}", "POST", body) }
 
+    // On a TV: the link guests use to add songs here, as it is or freshly made, and ending it.
+    suspend fun openGuests(): GuestLink = json.decodeFromString(call("/api/remote/guests", "POST"))
+    suspend fun closeGuests() { call("/api/remote/guests", "DELETE") }
+
     // The same list, live: onPlayers hears it at once and then each time a TV changes, until the
     // line drops (returns true) or the server is too old to have it (returns false). Blocks, so
     // call it off the main thread; cancelling the coroutine closes the line.

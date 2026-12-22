@@ -21,6 +21,17 @@ class TvActivity : ComponentActivity() {
         graph.backInView()
     }
 
+    // Guests can only start music while Lodestar is what's showing (see TvRemote).
+    override fun onStart() {
+        super.onStart()
+        graph.remote.onScreen = true
+    }
+
+    override fun onStop() {
+        graph.remote.onScreen = false
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {

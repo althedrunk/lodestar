@@ -1255,3 +1255,26 @@ a.li-title, .chart-text .stretch, .st-item-text .stretch, .job-text .stretch, .m
 .rc-marks strong { font-size: 18px; }
 .rc-marks span { font-size: 15px; color: var(--soft); }
 @media (prefers-reduced-motion: reduce) { .rc-card, .rc-list li { animation: none; } }
+
+/* ---------- Guests adding songs from their phones (pages/Guest.tsx) ---------- */
+.guest { max-width: 560px; margin: 0 auto; padding: 16px 16px calc(40px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 18px; min-height: 100vh; min-height: 100dvh;
+  background: radial-gradient(520px 320px at 20% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 75%); }
+.guest h2 { font-size: 20px; margin: 10px 0 6px; }
+.guest-now { display: flex; align-items: center; gap: 16px; padding-top: env(safe-area-inset-top); }
+.guest-cover { width: 92px; height: 92px; border-radius: 12px; flex: none; }
+.guest-now .title { font-family: var(--display); font-size: 21px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.2; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.guest-now .sub { font-size: 14px; }
+.guest-label { font-size: 13px; font-weight: 500; color: var(--accent); }
+.guest-search { position: sticky; top: 10px; z-index: 4; flex: none; margin: 0; height: 50px; background: var(--raised); box-shadow: 0 12px 24px -14px rgb(0 0 0 / calc(0.9 * var(--shadow))); }
+.guest-search:focus-within { background: var(--raised); }
+.guest-row { display: flex; align-items: center; gap: 14px; min-height: 64px; border-bottom: 1px solid var(--line); }
+.guest-row .sub b { font-weight: 500; color: var(--accent); }
+.guest-add { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; display: inline-flex; align-items: center; justify-content: center; background: rgb(var(--fg-rgb) / 0.08); color: var(--ink); transition: background 0.15s, color 0.15s, transform 0.1s; }
+.guest-add:active:not(:disabled) { transform: scale(0.92); }
+.guest-add.on { background: var(--accent); color: var(--on-accent); }
+.guest-state { flex: none; font-size: 13px; color: var(--accent); }
+.guest .icon { width: 44px; height: 44px; }
+.guest-hint { margin: 0; font-size: 13px; color: var(--muted); }
+.signin-card > .guest-hint { margin: -4px 0 4px; text-align: left; }
+.guest-none { margin: 12px 0; color: var(--muted); }
+.toasts.guest-toasts { bottom: calc(24px + env(safe-area-inset-bottom)); }

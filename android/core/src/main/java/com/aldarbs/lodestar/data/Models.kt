@@ -328,3 +328,7 @@ data class RemotePlayers(val players: List<RemotePlayer> = emptyList())
 
 @Serializable
 data class RadioReply(val tracks: List<Track> = emptyList())
+
+// The link behind the code guests scan on the TV: the page's path on your server, and when it ends.
+@Serializable
+data class GuestLink(val path: String, val expiresAt: Long)
