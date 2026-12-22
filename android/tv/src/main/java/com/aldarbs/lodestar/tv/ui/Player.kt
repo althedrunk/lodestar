@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.aldarbs.lodestar.playback.PlayerUi
+import com.aldarbs.lodestar.playback.Sleep
 import com.aldarbs.lodestar.tv.TvGraph
 import com.aldarbs.lodestar.ui.Aurora
 import com.aldarbs.lodestar.ui.Icons
@@ -88,6 +89,9 @@ fun PlayerScreen(graph: TvGraph, go: Go) {
     val queueButton = remember { FocusRequester() }
     val lyricsButton = remember { FocusRequester() }
     var queueOpen by remember { mutableStateOf(false) }
+    val sleepButton = remember { FocusRequester() }
+    var sleepOpen by remember { mutableStateOf(false) }
+    val sleep by graph.player.sleep.collectAsStateWithLifecycle()
     val track = ui.current
     LaunchedEffect(track != null) { runCatching { play.requestFocus() } }
     // Turning lyrics on or off moves the buttons, so keep focus on the Lyrics button.
@@ -167,6 +171,7 @@ fun PlayerScreen(graph: TvGraph, go: Go) {
                             size = EXTRA, lit = ui.repeat != Player.REPEAT_MODE_OFF,
                         ) { graph.player.cycleRepeat() }
                     }
+                    RoundButton(Icons.Moon, sleepText(sleep) ?: "Sleep timer", size = EXTRA, lit = sleep != null || sleepOpen, modifier = Modifier.focusRequester(sleepButton)) { sleepOpen = true }
                 }
                 Row(Modifier.align(Alignment.TopCenter), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                     RoundButton(Icons.Prev, "Previous", size = SKIP, modifier = Modifier.padding(top = ((PLAY - SKIP) / 2).dp)) { graph.player.previous() }
@@ -187,6 +192,63 @@ fun PlayerScreen(graph: TvGraph, go: Go) {
                 runCatching { queueButton.requestFocus() }
             }
         }
+        if (sleepOpen) {
+            SleepPanel(graph, sleep, Modifier.align(Alignment.CenterStart)) {
+                sleepOpen = false
+                runCatching { sleepButton.requestFocus() }
+            }
+        }
+    }
+}
+
+// "Stops in 23 min" and the like, or null with the sleep timer off. Counts down while shown.
+@Composable
+private fun sleepText(sleep: Sleep?): String? {
+    var clock by remember { androidx.compose.runtime.mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(sleep) {
+        while (sleep is Sleep.After) { clock = android.os.SystemClock.elapsedRealtime(); kotlinx.coroutines.delay(5_000) }
+    }
+    return when (sleep) {
+        null -> null
+        Sleep.EndOfSong -> "Stops after this song"
+        Sleep.EndOfAlbum -> "Stops at the end of the album"
+        is Sleep.After -> {
+            val left = Math.ceil((sleep.endsAt - clock) / 60_000.0).toInt().coerceAtLeast(1)
+            if (left >= 60) "Stops in 1 hr" else "Stops in $left min"
+        }
+    }
+}
+
+// The sleep timer's choices, in a panel over the left of the player. Back closes it.
+@Composable
+private fun SleepPanel(graph: TvGraph, sleep: Sleep?, modifier: Modifier, close: () -> Unit) {
+    val c = Ls.colors
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    fun pick(s: Sleep?) { graph.player.setSleep(s); close() }
+    fun after(minutes: Int) = Sleep.After(minutes, android.os.SystemClock.elapsedRealtime() + minutes * 60_000L)
+    Column(
+        modifier.width(420.dp).fillMaxHeight()
+            .background(c.surface.copy(alpha = 0.94f))
+            .onPreviewKeyEvent { e ->
+                val key = e.nativeKeyEvent
+                if (key.keyCode == KeyEvent.KEYCODE_BACK) { if (key.action == KeyEvent.ACTION_UP) close(); true } else false
+            }
+            .padding(horizontal = 36.dp, vertical = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Sleep timer", style = Headline.copy(fontSize = 28.sp), color = c.ink)
+        Quiet(sleepText(sleep) ?: "The music fades out and stops.")
+        val now = (sleep as? Sleep.After)?.minutes
+        val choices = listOf<Pair<String, () -> Unit>>(
+            "15 minutes" to { pick(after(15)) }, "30 minutes" to { pick(after(30)) }, "45 minutes" to { pick(after(45)) },
+            "1 hour" to { pick(after(60)) }, "End of this song" to { pick(Sleep.EndOfSong) }, "End of this album" to { pick(Sleep.EndOfAlbum) },
+        )
+        val chosen = when (sleep) { Sleep.EndOfSong -> 4; Sleep.EndOfAlbum -> 5; is Sleep.After -> listOf(15, 30, 45, 60).indexOf(now); null -> -1 }
+        choices.forEachIndexed { i, (label, action) ->
+            PillButton(label, if (i == 0) Modifier.focusRequester(first) else Modifier, filled = i == chosen, onClick = action)
+        }
+        if (sleep != null) PillButton("Turn off", icon = Icons.Close) { pick(null) }
     }
 }
 

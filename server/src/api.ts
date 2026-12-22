@@ -14,6 +14,7 @@ import { BackupError, backUpNow, backupsView, download, restore, upload } from "
 import * as scrobbling from "./scrobble.ts";
 import { blockCopy, CopyError, listCopies, lookAgain, unblockCopy, useCopy } from "./copies.ts";
 import { adopt, confirmLookalike, ignoreImport, importsNeedingYou, listImports, rejectLookalike, removeImport, scanImports, uploadForAlbum, uploadLoose } from "./imports.ts";
+import { importHealth, retryAlbum, retryImport } from "./importhealth.ts";
 import { listLookalikes } from "./lookalikes.ts";
 import { artistHistory } from "./memories.ts";
 import * as deezer from "./catalog/deezer.ts";
@@ -253,6 +254,10 @@ app.post("/api/imports/:id/adopt", async (c) => {
   await adopt(c.req.param("id"), body.albumId, { chosen: true, tracks });
   return c.json({ ok: true });
 });
+// Which copies and imports failed, why, and another go at them.
+app.get("/api/imports/health", (c) => c.json(importHealth()));
+app.post("/api/imports/:id/retry", async (c) => c.json({ id: await retryImport(c.req.param("id")) }));
+app.post("/api/albums/:id/retry", (c) => { retryAlbum(c.req.param("id")); return c.json({ ok: true }); });
 app.post("/api/imports/:id/ignore", (c) => { ignoreImport(c.req.param("id")); return c.json({ ok: true }); });
 app.delete("/api/imports/:id", async (c) => { await removeImport(c.req.param("id")); return c.json({ ok: true }); });
 

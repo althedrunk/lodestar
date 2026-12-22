@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { all, get, now, run, type AlbumRow, type GrabRow } from "./db.ts";
 import * as dysk from "./infinidysk.ts";
 import { log, message } from "./log.ts";
+import { explain } from "./reasons.ts";
 import type { Candidate } from "./sources/prowlarr.ts";
 import { candidatesFor, fallbackChoice, isPreferredKind, note, qualityChoice, tick } from "./worker.ts";
 
@@ -167,5 +168,31 @@ export async function lookAgain(albumId: string) {
   const album = albumOrThrow(albumId);
   clearWaiting(albumId);
   await candidatesFor(album, true);
+  kick();
+}
+
+// Whether a copy that failed could work on another go. One that was turned away for its format
+// could, if you've since said the next best will do. An NZB you uploaded isn't kept, so it can't.
+export function copyAgain(grab: GrabRow): boolean {
+  if (!grab.url) return false;
+  const reason = explain(grab.error);
+  return reason.kind === "wrong-format" ? fallbackChoice() === "next-best" : reason.again;
+}
+
+// "Try again" for an album whose copies failed: a fresh search, and another go at the copies
+// that could work this time. "Look again" alone leaves a failed copy be for a week.
+export function retryAlbum(albumId: string) {
+  albumOrThrow(albumId);
+  if (!starredCount(albumId)) throw new CopyError("You've unstarred that album since", 409);
+  const seen = new Set<string>();
+  for (const grab of all<GrabRow>("SELECT * FROM grabs WHERE album_id = ? ORDER BY id DESC", albumId)) {
+    if (seen.has(grab.guid)) continue;
+    seen.add(grab.guid);
+    if (grab.status === "failed" && copyAgain(grab))
+      run("UPDATE grabs SET retry = 1 WHERE album_id = ? AND guid = ? AND status = 'failed'", albumId, grab.guid);
+  }
+  // The saved search counts as old, so the worker searches again before it picks.
+  run("UPDATE album_search SET next_try_at = NULL, note = NULL, searched_at = 0 WHERE album_id = ?", albumId);
+  note(albumId, "info", "You asked to try again");
   kick();
 }

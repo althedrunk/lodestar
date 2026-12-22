@@ -38,16 +38,19 @@ Sign-in: the first visit creates the only account (`POST /api/register`); sign-u
 | `POST /api/imports/nzb` | an NZB without an album: Lodestar works out which album it is |
 | `GET /api/imports` → `lookalikes` | files held back because they run the same length as a starred song still waiting; answer with `POST /api/lookalikes/:id/yes` (link it) or `.../no` (let it go) |
 | `POST /api/imports/:id/adopt` | `{ albumId, tracks? }`: say which album an import is, and optionally which of its songs to keep (fills the songs that have no file yet; if it holds nothing new, its songs take over); `.../ignore` ignores it, `DELETE` removes it from InfiniDysk |
+| `GET /api/imports/health` | what failed in the last 30 days and why, in plain words: albums still stuck, ones being tried again, ones another copy has since sorted, your own NZBs that failed, and a count per reason |
+| `POST /api/imports/:id/retry` | another go at one of your own NZBs that failed; answers with its id, which changes when InfiniDysk runs it as a new job |
+| `POST /api/albums/:id/retry` | search afresh for an album whose copies failed, and try again the ones that could work this time |
 | `POST /api/albums/:id/look-again` | search again now for an album nothing was found for |
 | `GET /api/flac-check` | FLAC check settings, counts, library check progress and flagged songs; `PATCH` with `{ on?, action?: "replace" \| "mark" }` |
 | `POST /api/flac-check/scan` | check the songs not checked yet, in the background; `DELETE` stops it |
 | `GET /api/tracks/:id/flac-check` | check one song now: verdict, note and its spectrogram (`picture`, 0–255 values, time across, pitch up) |
 | `GET /api/tracks/:id/lyrics` | lyrics from LRCLIB, kept once found: `{ lyrics: { synced: [{ at, text }] \| null, plain, instrumental } \| null }` (`at` in ms). For a song not in the library, pass `title`, `artist`, `album`, `duration` |
 | `GET /api/remote/listen` | Play on: a TV keeps this open (server-sent events: `hello`, `command`, `ping`) to be listed and take commands. Needs a device sign-in |
-| `POST /api/remote/state` | the listening TV says what it's playing: `{ playing, track: { id, title, artist, album, cover, durationS, albumId } \| null, positionMs, shuffle, repeat, preview, upNext, volume: { level, max, fixed } }` |
+| `POST /api/remote/state` | the listening TV says what it's playing: `{ playing, track: { id, title, artist, album, cover, durationS, albumId } \| null, positionMs, shuffle, repeat, preview, upNext, volume: { level, max, fixed }, sleep: { mode: "minutes" \| "song" \| "album", endsInMs } \| null }` |
 | `GET /api/remote/players` | TVs listening now, with what they're playing: `{ players: [{ id, name, state, ageMs }] }` |
 | `GET /api/remote/watch` | the same list as server-sent events (`players`, `ping`): sent at once, then whenever a TV connects, goes or changes what it's doing |
-| `POST /api/remote/players/:id` | send a TV a command: `{ action: "play", trackIds, startId?, shuffle?, positionMs? }`, `{ action: "preview", song }`, `toggle`, `pause`, `resume`, `next`, `previous`, `seek` (`positionMs`), `shuffle` (`on`), `repeat` (`mode`), `jump` (`trackId`), or `volume` (`level`, or `step`: 1 or -1) |
+| `POST /api/remote/players/:id` | send a TV a command: `{ action: "play", trackIds, startId?, shuffle?, positionMs? }`, `{ action: "preview", song }`, `toggle`, `pause`, `resume`, `next`, `previous`, `seek` (`positionMs`), `shuffle` (`on`), `repeat` (`mode`), `jump` (`trackId`), `volume` (`level`, or `step`: 1 or -1), or `sleep` (`sleep`: minutes, `"song"`, `"album"` or `"off"`) |
 | `GET /api/radio?seeds=&not=&count=` | keep the music going: up to `count` (20) of your playable songs that suit the songs in `seeds` (most recent first), leaving out `not` and anything played in the last 3 hours: `{ tracks }` |
 | `POST /api/tracks/:id/flac-check/better` | look for a better copy of a flagged song; `.../keep` keeps the one it has |
 | `GET /api/activity` | albums being made ready, ones waiting to retry, how many imports need you, and a running log |

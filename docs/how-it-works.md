@@ -28,6 +28,12 @@ Files are matched to songs on title, track number and running time. A few things
 
 NZBs dropped on the Import page, or added to the `lodestar` category in InfiniDysk, are picked up within a minute. Lodestar reads the files' tags, works out the album and keeps the songs you've starred from it (all of them if you haven't starred any). If it holds some starred songs and some not, it asks which to keep. If it isn't sure which album it is, it asks with its best guesses and a search box. Imports add up: one-song NZBs for the same album each fill their own song.
 
+## When an import fails
+
+The Health tab on the Import page lists what didn't work in the last 30 days, with the reason in plain words and InfiniDysk's own message under "Technical details". Albums still missing songs come first; the rest are ones another copy has sorted out since.
+
+"Try again" on an album searches afresh and gives another go to the copies that could work this time. Ones that would only fail the same way, such as a passworded archive or songs compressed inside a RAR, are left alone. On its own, Lodestar leaves a failed copy be for a week. "Try again" on your own NZB looks at its files again if InfiniDysk has them, and otherwise has InfiniDysk run it again from the NZB it kept.
+
 ## Backups
 
 Every night at 3:30 (the server's time) Lodestar copies its database, packs it and then unpacks the result to check it's whole and holds the same number of stars and listens. If the server was off, it catches up when it's next on. It keeps the last 14 nights, then one a month for a year. A backup holds your stars, listening history, settings, account and connection keys, but no music and no sign-ins.
@@ -54,6 +60,7 @@ docker start lodestar
   - `infinidysk.ts`: InfiniDysk's download client and file APIs, all in one place.
   - `worker.ts`: turns stars into playable files.
   - `imports.ts`, `lookalikes.ts`: your own NZBs.
+  - `importhealth.ts`, `reasons.ts`: what failed, and why in plain words.
   - `backups.ts`: nightly backups and restoring.
   - `history.ts`, `stats.ts`, `scrobble.ts`: listening history, Stats and scrobbling.
 - **`web/`**: the website and web player (React, Vite, TypeScript), built to static files that the server serves. One container, one address.
@@ -61,4 +68,4 @@ docker start lodestar
 
 ## Design
 
-Dark by default (midnight blue-black `#0B0D14` with a polar blue accent `#8CC8FF`), with a Day theme and six accent colours. Headings are set in Sora and everything else in Geist, both self-hosted under the SIL Open Font License. The mark is a four-point star with a blue centre.
+Dark by default (midnight blue-black `#0B0D14` with a polar blue accent `#8CC8FF`), with a Day theme and six accent colours. Headings are set in Sora and everything else in Geist, both self-hosted under the SIL Open Font License. The mark is a four-point star with a blue centre. Settings, Appearance has a text size and a compact layout for the website: the build multiplies every font size in `styles.css` by `--text-scale`, so new styles follow it without any extra work.

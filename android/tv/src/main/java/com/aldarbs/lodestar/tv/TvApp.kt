@@ -24,6 +24,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 sealed interface TvAuth {
@@ -107,6 +108,32 @@ class TvGraph(private val app: Application) {
     private fun setLibrary(tracks: List<Track>) {
         _library.value = tracks
         _starred.value = tracks.filter { it.starred }.map { it.id }.toSet()
+        // The row on the TV's home screen follows your stars.
+        homeJob?.cancel()
+        homeJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val home = runCatching { api.home() }.getOrNull()
+            homeRow.update(home, tracks)
+        }
+    }
+
+    private val homeRow = TvHomeRow(app)
+    private var homeJob: kotlinx.coroutines.Job? = null
+
+    // Set when something should open the player (an album picked on the TV's home screen); the
+    // screens show it and set it back.
+    val showPlayer = MutableStateFlow(false)
+
+    // An album picked from Lodestar's row on the home screen: play your songs from it, in order.
+    fun playAlbum(albumId: String) {
+        scope.launch {
+            if (_auth.first { it != TvAuth.Checking } !is TvAuth.In) return@launch
+            val mine = _library.value?.takeIf { lib -> lib.any { it.albumId == albumId } }
+                ?: runCatching { api.library().also { setLibrary(it) } }.getOrNull().orEmpty()
+            val songs = mine.filter { it.albumId == albumId && it.ready }.sortedWith(compareBy({ it.disc }, { it.number }))
+            if (songs.isEmpty()) { say("Nothing from that album is ready to play yet"); return@launch }
+            player.playTracks(songs, startId = songs.first().id, shuffle = false)
+            showPlayer.value = true
+        }
     }
 
     // Coming back to the app: look again, in case your stars changed while it was away.
@@ -269,6 +296,8 @@ class TvGraph(private val app: Application) {
         prefs.edit().remove("deviceId").apply()
         _library.value = null
         _starred.value = emptySet()
+        homeJob?.cancel()
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { homeRow.clear() }
         _auth.value = TvAuth.Out
     }
 

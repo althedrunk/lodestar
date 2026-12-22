@@ -296,6 +296,11 @@ if (!(db.prepare("PRAGMA table_info(grabs)").all() as Array<{ name: string }>).s
   db.exec("ALTER TABLE grabs ADD COLUMN chosen INTEGER NOT NULL DEFAULT 0");
 }
 
+// A failed copy you asked to try again (see copies.ts): the worker may pick it once more.
+if (!(db.prepare("PRAGMA table_info(grabs)").all() as Array<{ name: string }>).some((c) => c.name === "retry")) {
+  db.exec("ALTER TABLE grabs ADD COLUMN retry INTEGER NOT NULL DEFAULT 0");
+}
+
 // The FLAC check's result for each file (see spectrum.ts). fc_upgrade: 0 nothing to do,
 // 1 looking for a better copy, 2 none found so this one stays, 3 you said keep it.
 if (!(db.prepare("PRAGMA table_info(files)").all() as Array<{ name: string }>).some((c) => c.name === "fc_verdict")) {
@@ -401,6 +406,7 @@ export interface GrabRow {
   status: "importing" | "adopting" | "done" | "failed" | "replaced";
   error: string | null;
   chosen: number;
+  retry: number;
   created_at: number;
   updated_at: number;
 }

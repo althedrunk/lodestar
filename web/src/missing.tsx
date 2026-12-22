@@ -118,6 +118,7 @@ export function MissingList({ starred }: { starred: Track[] }) {
                     {looking === g.albumId ? "Looking…" : "Look again now"}
                   </button>
                   <button type="button" className="text-button" onClick={() => setCopies(g)}>Choose a copy yourself</button>
+                  {g.why.note?.endsWith("failed") && <Link to="/import/health" className="text-button">See why they failed</Link>}
                 </div>
               </>
             )}
