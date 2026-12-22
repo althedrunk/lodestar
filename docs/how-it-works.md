@@ -28,6 +28,12 @@ Files are matched to songs on title, track number and running time. A few things
 
 NZBs dropped on the Import page, or added to the `lodestar` category in InfiniDysk, are picked up within a minute. Lodestar reads the files' tags, works out the album and keeps the songs you've starred from it (all of them if you haven't starred any). If it holds some starred songs and some not, it asks which to keep. If it isn't sure which album it is, it asks with its best guesses and a search box. Imports add up: one-song NZBs for the same album each fill their own song.
 
+## When an import fails
+
+The Health tab on the Import page lists what didn't work in the last 30 days, with the reason in plain words and InfiniDysk's own message under "Technical details". Albums still missing songs come first; the rest are ones another copy has sorted out since.
+
+"Try again" on an album searches afresh and gives another go to the copies that could work this time. Ones that would only fail the same way, such as a passworded archive or songs compressed inside a RAR, are left alone. On its own, Lodestar leaves a failed copy be for a week. "Try again" on your own NZB looks at its files again if InfiniDysk has them, and otherwise has InfiniDysk run it again from the NZB it kept.
+
 ## The parts
 
 - **`server/`**: TypeScript run directly by Node 24 (no build step), Hono for the web server, Node's built-in SQLite and `music-metadata` for tags. One small Docker image that idles at about 35 MB.
@@ -36,6 +42,7 @@ NZBs dropped on the Import page, or added to the `lodestar` category in InfiniDy
   - `infinidysk.ts`: InfiniDysk's download client and file APIs, all in one place.
   - `worker.ts`: turns stars into playable files.
   - `imports.ts`, `lookalikes.ts`: your own NZBs.
+  - `importhealth.ts`, `reasons.ts`: what failed, and why in plain words.
   - `history.ts`, `stats.ts`, `scrobble.ts`: listening history, Stats and scrobbling.
 - **`web/`**: the website and web player (React, Vite, TypeScript), built to static files that the server serves. One container, one address.
 - **`android/`**: the Android app (Kotlin, Jetpack Compose, Media3). It matches the website's design and adds background play, lock-screen and notification controls, Bluetooth, downloads to the phone and Android Auto. It updates itself from your own server.

@@ -38,6 +38,9 @@ Sign-in: the first visit creates the only account (`POST /api/register`); sign-u
 | `POST /api/imports/nzb` | an NZB without an album: Lodestar works out which album it is |
 | `GET /api/imports` → `lookalikes` | files held back because they run the same length as a starred song still waiting; answer with `POST /api/lookalikes/:id/yes` (link it) or `.../no` (let it go) |
 | `POST /api/imports/:id/adopt` | `{ albumId, tracks? }`: say which album an import is, and optionally which of its songs to keep (fills the songs that have no file yet; if it holds nothing new, its songs take over); `.../ignore` ignores it, `DELETE` removes it from InfiniDysk |
+| `GET /api/imports/health` | what failed in the last 30 days and why, in plain words: albums still stuck, ones being tried again, ones another copy has since sorted, your own NZBs that failed, and a count per reason |
+| `POST /api/imports/:id/retry` | another go at one of your own NZBs that failed; answers with its id, which changes when InfiniDysk runs it as a new job |
+| `POST /api/albums/:id/retry` | search afresh for an album whose copies failed, and try again the ones that could work this time |
 | `POST /api/albums/:id/look-again` | search again now for an album nothing was found for |
 | `GET /api/flac-check` | FLAC check settings, counts, library check progress and flagged songs; `PATCH` with `{ on?, action?: "replace" \| "mark" }` |
 | `POST /api/flac-check/scan` | check the songs not checked yet, in the background; `DELETE` stops it |
