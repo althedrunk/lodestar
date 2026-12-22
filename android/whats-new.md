@@ -15,6 +15,7 @@ so write them for the person using the app. A version tag won't build without it
 - If you've imported your listening history from Spotify or elsewhere, Discover has new rows for your favourites from elsewhere, songs you've not played in a while and what you play at this time of the week. Artist pages show your history with them too.
 - Keep the music going: when what you're playing runs out, more of your songs like it play next. You can turn it off in Settings, under Sound.
 - Crossfade, also in Settings under Sound. It's off unless you turn it on, and songs that follow on from each other on an album still run straight on.
+- Android Auto now has a shuffle button, lit while shuffle is on. It shows in your phone's media controls too.
 - In Settings you can now choose what happens when the quality you asked for can't be found: take the next best copy, or keep waiting for it.
 - Test builds: turn on Settings, App, Test builds to try new things before they're released.
 
