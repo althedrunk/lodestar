@@ -101,7 +101,7 @@ private fun PhoneSignIn(graph: TvGraph, usePassword: () -> Unit) {
 }
 
 @Composable
-private fun Step(n: Int, text: String) {
+fun Step(n: Int, text: String) {
     val c = Ls.colors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         Box(Modifier.size(40.dp).clip(CircleShape).background(c.raised), contentAlignment = Alignment.Center) {

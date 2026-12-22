@@ -13,7 +13,8 @@ import { streamSSE } from "hono/streaming";
 import { sessionDevice, sessionUser } from "./auth.ts";
 import { get, now } from "./db.ts";
 
-type RemoteTrack = { id: string; title: string; artist: string; cover: string | null; durationS: number | null; albumId: string | null; album: string | null };
+// by: the guest who added it (see guests.ts), if one did.
+export type RemoteTrack = { id: string; title: string; artist: string; cover: string | null; durationS: number | null; albumId: string | null; album: string | null; by?: string };
 export interface PlayerState {
   playing: boolean;
   track: RemoteTrack | null;
@@ -25,6 +26,8 @@ export interface PlayerState {
   // The TV's volume, in its own steps. fixed: the TV can only be turned up or down a step
   // (its sound goes to an amplifier or TV that keeps the level), so there's no level to show.
   volume: { level: number; max: number; fixed: boolean } | null;
+  // Whether Lodestar is what's showing on the TV, rather than playing behind something else.
+  onScreen: boolean;
   // The TV's sleep timer: stopping after some minutes (endsInMs from "at"), or at the end of the song or album.
   sleep: { mode: "minutes" | "song" | "album"; endsInMs: number | null } | null;
   at: number;
@@ -40,6 +43,7 @@ function trackOf(t: unknown): RemoteTrack | null {
   return {
     id: x.id, title: text(x.title) ?? "", artist: text(x.artist) ?? "", cover: text(x.cover),
     durationS: typeof x.durationS === "number" ? x.durationS : null, albumId: text(x.albumId), album: text(x.album),
+    ...(typeof x.by === "string" && x.by ? { by: x.by.slice(0, 40) } : {}),
   };
 }
 
@@ -93,7 +97,8 @@ function volumeOf(v: unknown): PlayerState["volume"] {
   return { level: Math.max(0, Math.min(max, Math.round(level))), max: Math.round(max), fixed: x.fixed === true };
 }
 
-export function listen(c: Context) {
+// guests: the guest link the TV has on, if any, so a TV that reconnects knows whether to show it.
+export function listen(c: Context, guests: (tvId: string) => object | null) {
   const user = sessionUser(c);
   const device = sessionDevice(c);
   if (!user || !device) return c.json({ error: "Unauthorised" }, 401);
@@ -117,7 +122,7 @@ export function listen(c: Context) {
       open = false;
       gone();
     });
-    await stream.writeSSE({ event: "hello", data: JSON.stringify({ id: device.id }) });
+    await stream.writeSSE({ event: "hello", data: JSON.stringify({ id: device.id, guests: guests(device.id) }) });
     // A ping now and then keeps proxies from closing a quiet connection.
     while (open) {
       await stream.sleep(20_000);
@@ -160,6 +165,7 @@ export function saveState(c: Context, body: Record<string, unknown>) {
     preview: body.preview === true,
     upNext: Array.isArray(body.upNext) ? body.upNext.slice(0, 30).map(trackOf).filter((t): t is RemoteTrack => t !== null) : [],
     volume: volumeOf(body.volume),
+    onScreen: body.onScreen === true,
     sleep: sleepOf(body.sleep),
     at: now(),
   };
@@ -171,6 +177,19 @@ export function saveState(c: Context, body: Record<string, unknown>) {
 export function listPlayers(userId: number) {
   return [...players.values()].filter((p) => p.userId === userId)
     .map((p) => ({ id: p.id, name: p.name, state: p.state, ageMs: p.state ? now() - p.state.at : null }));
+}
+
+// For the guest link (guests.ts): one TV as it is now, and sending it something. A TV that's
+// gone but whose line hasn't been noticed closing counts as not connected.
+export function playerById(id: string): { state: PlayerState | null } | null {
+  const player = players.get(id);
+  return player ? { state: player.state } : null;
+}
+
+export async function sendTo(id: string, command: object): Promise<boolean> {
+  const player = players.get(id);
+  if (!player) return false;
+  return player.send(command).then(() => true, () => false);
 }
 
 export async function command(userId: number, id: string, body: Record<string, unknown>): Promise<string | null> {

@@ -9,6 +9,7 @@ so write them for the person using the app. A version tag won't build without it
 ## 0.7.0
 
 - Playlists: put songs from your stars together in any order you like, on your phone, your TV and the website. Find them in Your stars. On the phone, hold a song to add it to one, and download a whole playlist for when you've no signal.
+- Guests can add songs to the TV. Open Up next on the TV and choose Let guests add songs: friends scan the code and pick what plays next from their own phones, with no account. The code stays in the corner of Full screen until you turn it off. Your Lodestar server needs updating too.
 
 ## 0.6.0
 

@@ -21,6 +21,17 @@ class TvActivity : ComponentActivity() {
         graph.backInView()
     }
 
+    // Guests can only start music while Lodestar is what's showing (see TvRemote).
+    override fun onStart() {
+        super.onStart()
+        graph.remote.onScreen = true
+    }
+
+    override fun onStop() {
+        graph.remote.onScreen = false
+        super.onStop()
+    }
+
     // An album picked from Lodestar's row on the TV's home screen.
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)

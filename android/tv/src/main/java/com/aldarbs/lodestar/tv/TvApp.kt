@@ -61,7 +61,30 @@ class TvGraph(private val app: Application) {
     val updater = TvUpdater(app, scope, ::say)
 
     // Play on: your phone plays things here and controls the TV through your server.
-    val remote = TvRemote(app, scope, store, http, player, { _library.value }, { api.library().also { setLibrary(it) } }) { changed() }
+    val remote = TvRemote(app, scope, store, http, player, { _library.value }, { api.library().also { setLibrary(it) } }, { changed() }, ::say)
+
+    // Guests adding songs from their phones: turned on by opening the code (ui/Guests.kt), off here.
+    // Returns what went wrong, if anything did.
+    suspend fun openGuests(): String? = try {
+        remote.setGuests(api.openGuests())
+        null
+    } catch (e: SignedOut) {
+        null
+    } catch (e: ApiError) {
+        if (e.message == "Not found") "Your Lodestar server needs updating before guests can add songs." else e.message ?: "Couldn't get a code just now."
+    }
+
+    fun closeGuests() {
+        scope.launch {
+            try {
+                api.closeGuests()
+                remote.setGuests(null)
+                say("Guests can't add songs any more")
+            } catch (e: ApiError) {
+                say(e.message ?: "Couldn't turn that off just now")
+            }
+        }
+    }
 
     // Which of your signed-in devices is this TV, so Settings can say so. The server knows a
     // device by the start of its sign-in's SHA-256, so the TV keeps the same.

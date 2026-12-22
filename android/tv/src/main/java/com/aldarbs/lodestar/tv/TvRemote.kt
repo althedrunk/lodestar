@@ -4,8 +4,11 @@
 // the TV's volume. Where the Shield's sound goes to a TV or amplifier that keeps its own level
 // (HDMI-CEC), Android can't say what that level is, but stepping it still works: Android passes
 // the step on to the TV, as the remote's own volume buttons do.
+// The same line carries guests' songs: with the guest link on (ui/Guests.kt), people who scan
+// the TV's code add songs from their phones, and the server passes each one on to here.
 package com.aldarbs.lodestar.tv
 
+import com.aldarbs.lodestar.data.GuestLink
 import com.aldarbs.lodestar.data.LooseSong
 import com.aldarbs.lodestar.data.Store
 import com.aldarbs.lodestar.data.Track
@@ -15,12 +18,15 @@ import com.aldarbs.lodestar.playback.Sleep
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,8 +57,14 @@ private data class RemoteCommand(
     val trackId: String? = null,
     val level: Int? = null,
     val step: Int? = null,
+    val by: String? = null,
+    val link: GuestLink? = null,
     val sleep: String? = null,
 )
+
+// The first thing the server says: which TV this is, and its guest link if that's on.
+@Serializable
+private data class Hello(val id: String = "", val guests: GuestLink? = null)
 
 class TvRemote(
     context: android.content.Context,
@@ -65,6 +77,7 @@ class TvRemote(
     private val fetchLibrary: suspend () -> List<Track>,
     // Your stars changed somewhere else (the phone, the website): load them again.
     private val onLibrary: () -> Unit = {},
+    private val say: (String) -> Unit = {},
 ) {
     // The line stays open as long as it likes; only connecting has a time limit.
     private val stream = http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).build()
@@ -76,8 +89,23 @@ class TvRemote(
     private val audio = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
 
     // Fires when the phone starts something, so the TV can show the player.
-    private val _played = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val played: SharedFlow<Unit> = _played.asSharedFlow()
+    // Kept until the screens hear it: just after opening, the TV can take a command before they're up.
+    private val _played = Channel<Unit>(Channel.CONFLATED)
+    val played: Flow<Unit> = _played.receiveAsFlow()
+
+    // The guest link while it's on. The server has the last word: it says when it ends.
+    private val _guests = MutableStateFlow<GuestLink?>(null)
+    val guests: StateFlow<GuestLink?> = _guests.asStateFlow()
+    fun setGuests(link: GuestLink?) { _guests.value = link }
+
+    // Whether Lodestar is what's on the TV's screen (TvActivity says). Guests can't start music on
+    // a TV that's quiet and showing something else.
+    var onScreen = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (reporting?.isActive == true) scope.launch { report() }
+        }
 
     fun start() {
         if (listening?.isActive == true) return
@@ -123,6 +151,7 @@ class TvRemote(
         reporting?.cancel()
         listening = null
         reporting = null
+        _guests.value = null
     }
 
     private fun listen() {
@@ -142,7 +171,10 @@ class TvRemote(
                     line.startsWith("data:") -> data.append(line.removePrefix("data:").trim())
                     line.isEmpty() -> {
                         if (event == "command") handle(data.toString())
-                        if (event == "hello") scope.launch { report() }
+                        if (event == "hello") {
+                            _guests.value = runCatching { json.decodeFromString<Hello>(data.toString()) }.getOrNull()?.guests
+                            scope.launch { report() }
+                        }
                         event = ""
                         data.clear()
                     }
@@ -154,6 +186,7 @@ class TvRemote(
     private fun handle(text: String) {
         val command = runCatching { json.decodeFromString<RemoteCommand>(text) }.getOrNull() ?: return
         if (command.action == "library") { scope.launch { onLibrary() }; return }
+        if (command.action == "guests") { _guests.value = command.link; return }
         scope.launch {
             when (command.action) {
                 "play" -> {
@@ -163,9 +196,9 @@ class TvRemote(
                     if (tracks.isEmpty()) return@launch
                     player.playTracks(tracks, startId = command.startId, shuffle = command.shuffle)
                     command.positionMs?.takeIf { it > 1000 }?.let { at -> delay(400); player.seekTo(at) }
-                    _played.tryEmit(Unit)
+                    _played.trySend(Unit)
                 }
-                "preview" -> command.song?.let { player.playPreview(it); _played.tryEmit(Unit) }
+                "preview" -> command.song?.let { player.playPreview(it); _played.trySend(Unit) }
                 "toggle" -> player.toggle()
                 "pause" -> if (player.ui.value.playing) player.toggle()
                 "resume" -> if (!player.ui.value.playing) player.toggle()
@@ -177,6 +210,16 @@ class TvRemote(
                     val want = when (command.mode) { "all" -> Player.REPEAT_MODE_ALL; "one" -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF }
                     repeat(3) { if (player.exo.repeatMode != want) player.cycleRepeat() }
                 }
+                "guest-add" -> {
+                    val id = command.trackId ?: return@launch
+                    val track = library().orEmpty().find { it.id == id && it.ready }
+                        ?: runCatching { fetchLibrary() }.getOrDefault(emptyList()).find { it.id == id && it.ready }
+                        ?: return@launch
+                    val by = command.by ?: "A guest"
+                    player.addForGuest(track, by, start = onScreen)
+                    say("$by added ${track.title}")
+                }
+                "guest-remove" -> command.trackId?.let { player.removeForGuest(it) }
                 "jump" -> command.trackId?.let { player.jumpTo(it) }
                 "sleep" -> player.setSleep(
                     when (val v = command.sleep) {
@@ -216,6 +259,7 @@ class TvRemote(
         fun JsonObjectBuilder.song(t: Track) {
             put("id", t.id); put("title", t.title); put("artist", t.artist); put("album", t.album)
             put("cover", t.cover); put("durationS", t.durationS); put("albumId", t.albumId.ifEmpty { null })
+            ui.guests[t.id]?.let { put("by", it) }
         }
         val body = buildJsonObject {
             put("playing", ui.playing)
@@ -223,6 +267,7 @@ class TvRemote(
             put("shuffle", ui.shuffle)
             put("repeat", when (ui.repeat) { Player.REPEAT_MODE_ALL -> "all"; Player.REPEAT_MODE_ONE -> "one"; else -> "off" })
             put("preview", ui.preview)
+            put("onScreen", onScreen)
             val t = ui.current
             if (t != null) putJsonObject("track") { song(t) }
             putJsonArray("upNext") { ui.upNext.take(30).forEach { u -> addJsonObject { song(u) } } }

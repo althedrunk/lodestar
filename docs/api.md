@@ -1,6 +1,6 @@
 # Lodestar API
 
-The website and the Android app use the same API. Every route except `/api/health`, `/api/setup`, `/api/register` and `POST /api/session` needs either the website's session cookie or `Authorization: Bearer <LODESTAR_TOKEN>` (or `?token=` for players). `LODESTAR_TOKEN` is set in `.env` and is meant for scripts.
+The website and the Android app use the same API. Every route except `/api/health`, `/api/setup`, `/api/register`, `POST /api/session` and the [guest routes](#guests) needs either the website's session cookie or `Authorization: Bearer <LODESTAR_TOKEN>` (or `?token=` for players). `LODESTAR_TOKEN` is set in `.env` and is meant for scripts.
 
 Sign-in: the first visit creates the only account (`POST /api/register`); sign-up then closes. Sessions last 180 days. Ten wrong passwords from one address pause sign-in from that address for 15 minutes.
 
@@ -53,7 +53,8 @@ Sign-in: the first visit creates the only account (`POST /api/register`); sign-u
 | `GET /api/tracks/:id/flac-check` | check one song now: verdict, note and its spectrogram (`picture`, 0–255 values, time across, pitch up) |
 | `GET /api/tracks/:id/lyrics` | lyrics from LRCLIB, kept once found: `{ lyrics: { synced: [{ at, text }] \| null, plain, instrumental } \| null }` (`at` in ms). For a song not in the library, pass `title`, `artist`, `album`, `duration` |
 | `GET /api/remote/listen` | Play on: a TV keeps this open (server-sent events: `hello`, `command`, `ping`) to be listed and take commands. Needs a device sign-in |
-| `POST /api/remote/state` | the listening TV says what it's playing: `{ playing, track: { id, title, artist, album, cover, durationS, albumId } \| null, positionMs, shuffle, repeat, preview, upNext, volume: { level, max, fixed }, sleep: { mode: "minutes" \| "song" \| "album", endsInMs } \| null }` |
+| `POST /api/remote/state` | the listening TV says what it's playing: `{ playing, track: { id, title, artist, album, cover, durationS, albumId } \| null, positionMs, shuffle, repeat, preview, upNext, volume: { level, max, fixed }, sleep: { mode: "minutes" \| "song" \| "album", endsInMs } \| null, onScreen }`; a song a guest added carries `by` |
+| `POST /api/remote/guests` | turn on the listening TV's guest link, or get it if it's on: `{ path, expiresAt }`; `DELETE` ends it. The TV hears `{ action: "guests", link }` when it ends, and `{ action: "guest-add", trackId, by }` or `"guest-remove"` for each song |
 | `GET /api/remote/players` | TVs listening now, with what they're playing: `{ players: [{ id, name, state, ageMs }] }` |
 | `GET /api/remote/watch` | the same list as server-sent events (`players`, `ping`): sent at once, then whenever a TV connects, goes or changes what it's doing |
 | `POST /api/remote/players/:id` | send a TV a command: `{ action: "play", trackIds, startId?, shuffle?, positionMs? }`, `{ action: "preview", song }`, `toggle`, `pause`, `resume`, `next`, `previous`, `seek` (`positionMs`), `shuffle` (`on`), `repeat` (`mode`), `jump` (`trackId`), `volume` (`level`, or `step`: 1 or -1), or `sleep` (`sleep`: minutes, `"song"`, `"album"` or `"off"`) |
@@ -66,6 +67,19 @@ Sign-in: the first visit creates the only account (`POST /api/register`); sign-u
 | `GET /api/art/:kind/:hash/:size` | album and artist artwork, passed through from Deezer so browsers only talk to Lodestar |
 | `GET /api/tracks/:id/stream` | the audio, with seeking |
 | `GET /api/status` | what the worker is doing |
+
+## Guests
+
+People who scan the code on the TV add songs without an account. These routes need only a guest cookie, which works nowhere else, and are all a guest can reach. A link belongs to one TV and ends when it's turned off, the TV is signed out, the server restarts, or after 12 hours; the routes then answer 410 with `ended: true`.
+
+| Route | |
+|---|---|
+| `POST /api/guest/join` | swap the code's token for the guest cookie: `{ token, name? }` |
+| `GET /api/guest/now` | what that TV is playing and what's up next: `{ name, connected, playing, track, upNext, left }` (`left`: how many more songs this guest can add) |
+| `GET /api/guest/songs?q=` | starred songs that are ready to play, up to 40; without `q`, a dozen at random |
+| `POST /api/guest/songs/:id` | add one, to play next after other guests' songs. Five waiting per guest, 25 in all. Refused while the TV is quiet and showing something else |
+| `DELETE /api/guest/songs/:id` | take back one you added |
+| `GET /api/guest/art/:hash/:size` | album covers |
 
 ## Listening history and Stats
 

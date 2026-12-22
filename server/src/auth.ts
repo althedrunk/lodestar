@@ -104,7 +104,7 @@ export function noteFailure(address: string) {
 }
 
 // ---- Sessions
-const isHttps = (c: Context) =>
+export const isHttps = (c: Context) =>
   c.req.header("x-forwarded-proto") === "https" || new URL(c.req.url).protocol === "https:";
 
 export function startSession(c: Context, userId: number) {
@@ -141,6 +141,12 @@ export function listDevices(userId: number) {
 export function endDevice(userId: number, id: string): boolean {
   if (!/^[0-9a-f]{16}$/.test(id)) return false;
   return Number(run("DELETE FROM sessions WHERE user_id = ? AND device IS NOT NULL AND substr(id_hash, 1, 16) = ?", userId, id).changes) > 0;
+}
+
+// Whether the device with this id (see sessionDevice) is still signed in.
+export function deviceSignedIn(id: string): boolean {
+  if (!/^[0-9a-f]{16}$/.test(id)) return false;
+  return get("SELECT 1 FROM sessions WHERE substr(id_hash, 1, 16) = ? AND last_seen >= ?", id, now() - SESSION_DAYS * DAY) !== undefined;
 }
 
 export function endSession(c: Context) {

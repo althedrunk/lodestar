@@ -28,6 +28,7 @@ Lodestar is your own music service. Star a song or an album and Lodestar finds i
 - **Scrobbling** to Last.fm and ListenBrainz.
 - **Your own NZBs.** Drop an NZB on the Import page and Lodestar works out which album it is. When it isn't sure, it asks.
 - **FLAC check.** Lodestar listens to a few seconds of each new FLAC and spots ones made from MP3 or AAC files, then looks for a genuine copy. It can check the songs you already have too, and shows you the spectrogram.
+- **Guests can add songs.** Show a code on the TV and friends add songs to what's playing from their own phones, with no account and nothing to install.
 - **Android app.** The same look as the website, with background play, lock-screen controls, downloads for no-signal moments and Android Auto.
 
 ## Screenshots
