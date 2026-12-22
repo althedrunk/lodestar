@@ -10,6 +10,7 @@ import {
   endDevice, listDevices, noteFailure, publicUser, SESSION_COOKIE, SESSION_MAX_AGE_DAYS, sessionUser, signedIn, signInLocked,
   startDeviceSession, startSession, userCount,
 } from "./auth.ts";
+import { BackupError, backUpNow, backupsView, download, restore, upload } from "./backups.ts";
 import * as scrobbling from "./scrobble.ts";
 import { blockCopy, CopyError, listCopies, lookAgain, unblockCopy, useCopy } from "./copies.ts";
 import { adopt, confirmLookalike, ignoreImport, importsNeedingYou, listImports, rejectLookalike, removeImport, scanImports, uploadForAlbum, uploadLoose } from "./imports.ts";
@@ -110,6 +111,7 @@ app.use("*", async (c, next) => {
 
 app.onError((error, c) => {
   if (error instanceof CopyError) return c.json({ error: error.message }, error.status);
+  if (error instanceof BackupError) return c.json({ error: error.message }, error.status);
   if (error instanceof HistoryError) return c.json({ error: error.message }, 400);
   log.warn(`${c.req.method} ${c.req.path}: ${message(error)}`);
   return c.json({ error: message(error) }, 500);
@@ -122,7 +124,9 @@ app.get("/api/health", async (c) => {
 
 // Whether this Lodestar still needs its first account and its connections (the welcome
 // screens ask for them). Only yes/no answers: nothing here needs a sign-in.
-app.get("/api/setup", (c) => c.json({ needsAccount: userCount() === 0, connected: connections.ready() }));
+// startedAt lets Settings see that a restore's restart has happened.
+const startedAt = Date.now();
+app.get("/api/setup", (c) => c.json({ needsAccount: userCount() === 0, connected: connections.ready(), startedAt }));
 
 app.post("/api/register", async (c) => {
   if (userCount() > 0) return c.json({ error: "This Lodestar already has an account. Sign in instead." }, 403);
@@ -673,6 +677,32 @@ app.put("/api/connections/:kind", async (c) => {
   void tick().catch((e) => log.warn(`Worker: ${message(e)}`));
   if (kind === "infinidysk") void scanImports().catch((e) => log.warn(`Import scan: ${message(e)}`));
   return c.json({ saved: true, result, ...connections.publicView() });
+});
+
+// ---------- Backups
+//
+// They hold your account and the keys to your other services, so only a signed-in person can
+// touch them, not the scripts token.
+app.use("/api/backups/*", async (c, next) => {
+  if (!sessionUser(c)) return c.json({ error: "Sign in first" }, 403);
+  await next();
+});
+app.get("/api/backups", async (c) => c.json(await backupsView()));
+app.post("/api/backups", async (c) => c.json(await backUpNow()));
+app.post("/api/backups/upload", async (c) => c.json(await upload(c.req.raw.body)));
+app.get("/api/backups/:name", async (c) => {
+  const name = c.req.param("name");
+  const file = await download(name);
+  return new Response(file.stream, { headers: {
+    "Content-Type": "application/gzip", "Content-Length": String(file.size),
+    "Content-Disposition": `attachment; filename="${name}"`, "Cache-Control": "no-store",
+  } });
+});
+app.post("/api/backups/:name/restore", async (c) => {
+  const result = await restore(c.req.param("name"));
+  // Once the answer is on its way, stop like Docker would ask us to; the next start swaps it in.
+  setTimeout(() => process.kill(process.pid, "SIGTERM"), 300);
+  return c.json(result);
 });
 
 // ---------- Listening history and Stats

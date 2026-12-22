@@ -1,12 +1,27 @@
 // Lodestar's own data: the catalogue entries you've touched, your stars, where each song's
 // file sits in InfiniDysk, and the releases tried for each album. Node's built-in SQLite.
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { config } from "./config.ts";
 
 mkdirSync(config.dataDir, { recursive: true });
-export const db = new DatabaseSync(path.join(config.dataDir, "lodestar.sqlite"));
+const DATABASE = path.join(config.dataDir, "lodestar.sqlite");
+
+// A backup waiting to be restored (see backups.ts, or put there by hand) takes over before
+// anything opens the database. The one it replaces is set aside rather than deleted.
+export const PENDING_RESTORE = path.join(config.dataDir, "restore.sqlite");
+const restoring = existsSync(PENDING_RESTORE);
+if (restoring) {
+  const aside = path.join(config.dataDir, "before-restore.sqlite");
+  // If a crash came between the two renames below, the old one is already aside: leave it be.
+  if (existsSync(DATABASE)) {
+    for (const end of ["", "-wal", "-shm"]) rmSync(aside + end, { force: true });
+    for (const end of ["-wal", "-shm", ""]) if (existsSync(DATABASE + end)) renameSync(DATABASE + end, aside + end);
+  }
+  renameSync(PENDING_RESTORE, DATABASE);
+}
+export const db = new DatabaseSync(DATABASE);
 
 db.exec(`
   PRAGMA journal_mode = WAL;
@@ -323,6 +338,9 @@ if ((db.prepare("SELECT COUNT(*) AS n FROM listens").get() as { n: number }).n =
     insert.run(r.played_at - Math.round((ms ?? 0) / 2), ms, r.artist_name, r.title, r.album, matchKey(r.artist_name, r.title), r.track_id);
   }
 }
+
+// Remembered until the songs' files have been checked against InfiniDysk (backups.ts).
+if (restoring) db.exec("INSERT INTO settings (key, value) VALUES ('restored', '1') ON CONFLICT(key) DO NOTHING");
 
 export const now = () => Date.now();
 
