@@ -60,6 +60,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("io.coil-kt.coil3:coil-compose:3.0.4")
+    implementation("androidx.tvprovider:tvprovider:1.0.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.0.4")
     // Draws the sign-in QR code.
     implementation("com.google.zxing:core:3.5.3")

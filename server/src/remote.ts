@@ -28,6 +28,8 @@ export interface PlayerState {
   volume: { level: number; max: number; fixed: boolean } | null;
   // Whether Lodestar is what's showing on the TV, rather than playing behind something else.
   onScreen: boolean;
+  // The TV's sleep timer: stopping after some minutes (endsInMs from "at"), or at the end of the song or album.
+  sleep: { mode: "minutes" | "song" | "album"; endsInMs: number | null } | null;
   at: number;
 }
 
@@ -76,7 +78,16 @@ function changed(userId: number) {
   for (const w of watchers) if (w.userId === userId) w.send(list).catch(() => watchers.delete(w));
 }
 
-const ACTIONS = new Set(["play", "preview", "toggle", "pause", "resume", "next", "previous", "seek", "shuffle", "repeat", "jump", "volume"]);
+const ACTIONS = new Set(["play", "preview", "toggle", "pause", "resume", "next", "previous", "seek", "shuffle", "repeat", "jump", "volume", "sleep"]);
+
+const SLEEP_MODES = new Set(["minutes", "song", "album"]);
+function sleepOf(v: unknown): PlayerState["sleep"] {
+  if (!v || typeof v !== "object") return null;
+  const x = v as Record<string, unknown>;
+  if (!SLEEP_MODES.has(String(x.mode))) return null;
+  const ends = Number(x.endsInMs);
+  return { mode: x.mode as "minutes" | "song" | "album", endsInMs: Number.isFinite(ends) ? Math.max(0, ends) : null };
+}
 
 function volumeOf(v: unknown): PlayerState["volume"] {
   if (!v || typeof v !== "object") return null;
@@ -155,6 +166,7 @@ export function saveState(c: Context, body: Record<string, unknown>) {
     upNext: Array.isArray(body.upNext) ? body.upNext.slice(0, 30).map(trackOf).filter((t): t is RemoteTrack => t !== null) : [],
     volume: volumeOf(body.volume),
     onScreen: body.onScreen === true,
+    sleep: sleepOf(body.sleep),
     at: now(),
   };
   changed(player.userId);
@@ -196,6 +208,9 @@ export async function command(userId: number, id: string, body: Record<string, u
   // Volume: a level in the TV's own steps, or a step up (1) or down (-1).
   if (typeof body.level === "number" && Number.isFinite(body.level)) out.level = Math.max(0, Math.round(body.level));
   if (body.step === 1 || body.step === -1) out.step = body.step;
+  // Sleep timer: "off", "song", "album", or minutes as a number.
+  if (typeof body.sleep === "string" && ["off", "song", "album"].includes(body.sleep)) out.sleep = body.sleep;
+  if (typeof body.sleep === "number" && body.sleep > 0 && body.sleep <= 600) out.sleep = String(Math.round(body.sleep));
   if (body.song && typeof body.song === "object") out.song = body.song;
   await player.send(out);
   return null;

@@ -14,6 +14,7 @@ import com.aldarbs.lodestar.data.Store
 import com.aldarbs.lodestar.data.Track
 import com.aldarbs.lodestar.data.json
 import com.aldarbs.lodestar.playback.PlayerHub
+import com.aldarbs.lodestar.playback.Sleep
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -58,6 +59,7 @@ private data class RemoteCommand(
     val step: Int? = null,
     val by: String? = null,
     val link: GuestLink? = null,
+    val sleep: String? = null,
 )
 
 // The first thing the server says: which TV this is, and its guest link if that's on.
@@ -122,6 +124,7 @@ class TvRemote(
                 player.ui.map { listOf(it.current?.id, it.playing, it.shuffle, it.repeat, it.preview, it.upNext.map { t -> t.id }) }
                     .distinctUntilChanged().collect { report() }
             }
+            launch { player.sleep.collect { report() } }
             // Seeking on the TV itself (scrubbing with the remote) moves the phone's seek bar too.
             player.exo.addListener(object : Player.Listener {
                 override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
@@ -217,6 +220,14 @@ class TvRemote(
                 }
                 "guest-remove" -> command.trackId?.let { player.removeForGuest(it) }
                 "jump" -> command.trackId?.let { player.jumpTo(it) }
+                "sleep" -> player.setSleep(
+                    when (val v = command.sleep) {
+                        "song" -> Sleep.EndOfSong
+                        "album" -> Sleep.EndOfAlbum
+                        null, "off" -> null
+                        else -> v.toIntOrNull()?.let { Sleep.After(it, android.os.SystemClock.elapsedRealtime() + it * 60_000L) }
+                    },
+                )
                 "volume" -> {
                     val stream = android.media.AudioManager.STREAM_MUSIC
                     when {
@@ -261,6 +272,12 @@ class TvRemote(
             putJsonArray("upNext") { ui.upNext.take(30).forEach { u -> addJsonObject { song(u) } } }
             val (level, max, fixed) = volumeNow()
             putJsonObject("volume") { put("level", level); put("max", max); put("fixed", fixed) }
+            when (val sl = player.sleep.value) {
+                is Sleep.After -> putJsonObject("sleep") { put("mode", "minutes"); put("endsInMs", (sl.endsAt - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0)) }
+                Sleep.EndOfSong -> putJsonObject("sleep") { put("mode", "song") }
+                Sleep.EndOfAlbum -> putJsonObject("sleep") { put("mode", "album") }
+                null -> Unit
+            }
         }.toString()
         withContext(Dispatchers.IO) {
             runCatching {

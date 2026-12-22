@@ -150,6 +150,24 @@ assert.equal((await call(leo, "DELETE", `/api/guest/songs/${last.id}`)).status, 
 s = await settled("Leo's song to go", (x) => x.upNext[0]?.id !== last.id);
 assert.deepEqual(queue(s), impala.slice(2).map((t) => t.id));
 
+// The sleep timer set to the end of the album: a guest's song in the middle doesn't end it early.
+await phone({ action: "play", trackIds: [...monkeys.slice(0, 2), impala[0]].map((t) => t.id), startId: monkeys[0].id });
+await settled("the album again", (x) => x.track?.id === monkeys[0].id && x.playing);
+await phone({ action: "sleep", sleep: "album" });
+await settled("the sleep timer", (x) => x.sleep?.mode === "album");
+assert.equal((await add(mia, by("Daft Punk")[0])).status, 200);
+await settled("the song in the album", (x) => x.upNext[0]?.id === by("Daft Punk")[0].id);
+const toTheEnd = () => phone({ action: "seek", positionMs: (secs - 4) * 1000 });
+await toTheEnd();
+await settled("the guest's song mid-album", (x) => x.playing && x.track?.id === by("Daft Punk")[0].id);
+await toTheEnd();
+await settled("back to the album", (x) => x.playing && x.track?.id === monkeys[1].id);
+await toTheEnd();
+await settled("the album's end to stop it", (x) => !x.playing && !x.sleep);
+assert.equal((await tv()).state.track.id, monkeys[1].id, "it stopped on the album's last song");
+await phone({ action: "play", trackIds: impala.map((t) => t.id), startId: impala[1].id });
+await settled("the other album again", (x) => x.playing && x.track?.id === impala[1].id);
+
 // Paused, with the TV showing something else: guests can't start it up.
 await phone({ action: "pause" });
 await settled("a pause", (x) => !x.playing);
