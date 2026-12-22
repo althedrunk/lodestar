@@ -12,6 +12,7 @@ import com.aldarbs.lodestar.data.Api
 import com.aldarbs.lodestar.data.ApiError
 import com.aldarbs.lodestar.data.PairGift
 import com.aldarbs.lodestar.data.PlayLog
+import com.aldarbs.lodestar.data.Playlists
 import com.aldarbs.lodestar.data.SignedOut
 import com.aldarbs.lodestar.data.Track
 import com.aldarbs.lodestar.data.AlbumDetail
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 sealed interface TvAuth {
@@ -105,7 +107,7 @@ class TvGraph(private val app: Application) {
         _coverColours.value = on
     }
 
-    // Whether Your stars lists songs (the default) or albums.
+    // Whether Your stars lists songs (the default), albums or playlists.
     private val _starsView = MutableStateFlow(prefs.getString("starsView", "songs")!!)
     val starsView: StateFlow<String> = _starsView.asStateFlow()
     fun setStarsView(view: String) {
@@ -121,6 +123,8 @@ class TvGraph(private val app: Application) {
     // Goes up after each change to your stars, so open pages can look again.
     private val _starChanges = MutableStateFlow(0)
     val starChanges: StateFlow<Int> = _starChanges.asStateFlow()
+
+    val playlists = Playlists(api, store, scope, ::say)
 
     fun refreshLibrary() {
         scope.launch {
@@ -161,7 +165,10 @@ class TvGraph(private val app: Application) {
 
     // Coming back to the app: look again, in case your stars changed while it was away.
     fun backInView() {
-        if (_auth.value is TvAuth.In) changed()
+        if (_auth.value is TvAuth.In) {
+            changed()
+            playlists.refreshSoon()
+        }
     }
 
     private fun changed() {
@@ -256,6 +263,7 @@ class TvGraph(private val app: Application) {
 
     fun start() {
         updater.check()
+        playlists.follow(_library.map { list -> list.orEmpty().filter { it.starred }.map { it.id }.toSet() })
         if (store.cookies.isEmpty()) {
             _auth.value = TvAuth.Out
             return
@@ -317,6 +325,7 @@ class TvGraph(private val app: Application) {
         player.clear()
         cookies.clear()
         prefs.edit().remove("deviceId").apply()
+        playlists.clear()
         _library.value = null
         _starred.value = emptySet()
         homeJob?.cancel()

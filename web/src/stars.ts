@@ -45,3 +45,12 @@ export function artistGroups(tracks: Track[]): ArtistGroup[] {
   }
   return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
+
+// Searching your stars: every word has to appear in the song, artist or album name, ignoring
+// case and accents, so "beyonce halo" finds "Halo" by Beyoncé.
+const plain = (text: string) => text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export const searchWords = (query: string) => plain(query).split(/\s+/).filter(Boolean);
+export function matches(t: Track, words: string[]) {
+  const hay = plain(`${t.title} ${t.artist} ${t.album ?? ""}`);
+  return words.every((w) => hay.includes(w));
+}

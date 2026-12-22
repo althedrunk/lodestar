@@ -74,6 +74,7 @@ import com.aldarbs.lodestar.data.Lyrics
 import com.aldarbs.lodestar.data.Track
 import com.aldarbs.lodestar.ui.Icons
 import com.aldarbs.lodestar.ui.Ls
+import com.aldarbs.lodestar.ui.PlaylistAsk
 import com.aldarbs.lodestar.ui.StarButton
 import com.aldarbs.lodestar.ui.Type
 import com.aldarbs.lodestar.ui.Spectrum
@@ -220,6 +221,9 @@ fun NowPlaying(graph: Graph, go: Go, close: () -> Unit) {
                         (if (ui.preview) "Preview · " else "") + track.artist, style = Type.body, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.clickable(enabled = track.artistId != null) { close(); go.artist(track.artistId) },
                     )
+                }
+                if (!ui.preview && starred) {
+                    IconButton(Icons.AddTo, "Add to a playlist", { graph.addTo.value = PlaylistAsk(listOf(track), track.title) }, tint = c.soft, iconSize = 20.dp)
                 }
                 // Download this song: saves it, or once saved (or saving) opens its sheet.
                 val saves = LocalSaves.current

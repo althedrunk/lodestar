@@ -18,6 +18,7 @@ import com.aldarbs.lodestar.data.ApiError
 import com.aldarbs.lodestar.data.Downloads
 import com.aldarbs.lodestar.data.PlayLog
 import com.aldarbs.lodestar.data.Library
+import com.aldarbs.lodestar.data.Playlists
 import com.aldarbs.lodestar.data.SignedOut
 import com.aldarbs.lodestar.data.Store
 import com.aldarbs.lodestar.data.StoredCookies
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 sealed interface Auth {
@@ -90,6 +92,11 @@ class Graph(private val app: Application) {
     val downloads = Downloads(app, store, ::say)
     val plays = PlayLog(store)
     val library = Library(api, downloads, scope, ::say, ::offer)
+    val playlists = Playlists(api, store, scope, ::say, ::offer).apply {
+        follow(library.state.map { s -> s.tracks.filter { it.starred }.map { it.id }.toSet() })
+    }
+    // Songs waiting for you to choose a playlist (see PlaylistUi.kt).
+    val addTo = MutableStateFlow<com.aldarbs.lodestar.ui.PlaylistAsk?>(null)
     val player = PlayerHub(
         app, api, http, downloads::playable, com.aldarbs.lodestar.data.OfflineCovers::find,
         com.aldarbs.lodestar.playback.PlaybackService::class.java, plays, store.evenVolume, scope, ::say, store.keepGoing, store.crossfade,
@@ -159,6 +166,7 @@ class Graph(private val app: Application) {
                     lost = false
                     scope.launch {
                         runCatching { library.refresh() }
+                        playlists.refresh()
                         plays.flush(api)
                     }
                 }
@@ -171,6 +179,8 @@ class Graph(private val app: Application) {
         playOn.stop(quiet = true)
         player.clear()
         library.clear()
+        playlists.clear()
+        addTo.value = null
         downloads.removeAll()
         cookies.clear()
         _auth.value = Auth.Out

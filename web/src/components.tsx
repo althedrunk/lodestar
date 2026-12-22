@@ -1,11 +1,12 @@
 // Pieces shared by the pages: covers, star buttons, song lists and tiles.
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import type { Track } from "./api.ts";
 import { coverAt, duration } from "./format.ts";
-import { Bars, Mark, Pause, Play, Star } from "./icons.tsx";
+import { AddTo, Bars, Mark, Pause, Play, Star } from "./icons.tsx";
 import { setTrackStar, useLibrary, latest } from "./library.ts";
 import { currentId, playPreview, playTracks, seek, toggle, usePlayer, type PreviewSong } from "./player.ts";
 import { FlacMark } from "./flaccheck.tsx";
+import { askPlaylist } from "./playlists.ts";
 import { AlbumLink, ArtistLink } from "./names.tsx";
 import { Link, albumPath } from "./router.tsx";
 
@@ -76,14 +77,27 @@ export function StatusNote({ track }: { track: Track }) {
   return <span className={`note ${busy ? "busy" : ""}`} key={text} title={text}>{busy && <i className="pulse" aria-hidden />}{text}</span>;
 }
 
+export function AddToButton({ track, className = "" }: { track: Track; className?: string }) {
+  return (
+    <button type="button" className={`icon add-to ${className}`} aria-label={`Add ${track.title} to a playlist`} title="Add to a playlist"
+      onClick={(event) => { event.stopPropagation(); askPlaylist([track], track.title); }}>
+      <AddTo />
+    </button>
+  );
+}
+
 // An album's song, as the player wants it for a preview.
 export const previewOf = (t: Track): PreviewSong =>
   ({ id: t.id, title: t.title, artist: t.artist, artistId: t.artistId, albumId: t.albumId, albumTitle: t.album, cover: t.cover });
 
 // A list of songs. Ready songs play from where you click; the rest show where they are, and
 // with `previews` they play 30 seconds instead.
-export function TrackList({ tracks, showCover = false, showAlbum = false, numbered = true, previews = false, context, albumArtist }:
-  { tracks: Track[]; showCover?: boolean; showAlbum?: boolean; numbered?: boolean; previews?: boolean; context?: Track[]; albumArtist?: string }) {
+// lead and tail add a handle and a button to each row (a playlist's own page); without a tail,
+// songs in your stars offer to go in a playlist.
+export function TrackList({ tracks, showCover = false, showAlbum = false, numbered = true, previews = false, context, albumArtist, listRef, lead, tail, rowClass }:
+  { tracks: Track[]; showCover?: boolean; showAlbum?: boolean; numbered?: boolean; previews?: boolean; context?: Track[]; albumArtist?: string;
+    listRef?: Ref<HTMLOListElement>; lead?: (track: Track, index: number) => ReactNode; tail?: (track: Track, index: number) => ReactNode;
+    rowClass?: (track: Track) => string }) {
   const library = useLibrary();
   const playingId = usePlayer(currentId);
   const isPlaying = usePlayer((s) => s.playing);
@@ -94,7 +108,7 @@ export function TrackList({ tracks, showCover = false, showAlbum = false, number
   const multiDisc = oneAlbum && new Set(fresh.map((t) => t.disc)).size > 1;
 
   return (
-    <ol className="tracks">
+    <ol className="tracks" ref={listRef}>
       {fresh.map((t, i) => {
         const current = t.id === playingId;
         const ready = t.starred && t.state === "ready";
@@ -108,7 +122,8 @@ export function TrackList({ tracks, showCover = false, showAlbum = false, number
         return (
           <li key={t.id} className="track-wrap">
             {showDisc && <div className="disc">Disc {t.disc}</div>}
-            <div className={`track ${current ? "current" : ""} ${ready ? "ready" : "unready"} ${preview ? "can-preview" : ""}`} onDoubleClick={play}>
+            <div className={`track ${current ? "current" : ""} ${ready ? "ready" : "unready"} ${preview ? "can-preview" : ""} ${rowClass?.(t) ?? ""}`} onDoubleClick={play}>
+              {lead?.(t, i)}
               <span className="num">
                 {current && isPlaying ? <Bars /> : <span className="n">{numbered ? t.number : i + 1}</span>}
                 {ready && (
@@ -136,6 +151,7 @@ export function TrackList({ tracks, showCover = false, showAlbum = false, number
                 )}
               </span>
               {t.check ? <FlacMark song={t} verdict={t.check.verdict} upgrade={t.check.upgrade} /> : <StatusNote track={t} />}
+              {tail ? tail(t, i) : t.starred ? <AddToButton track={t} /> : <span className="add-to" aria-hidden />}
               <StarButton starred={t.starred} label={t.title} onToggle={() => void setTrackStar(t.id, !t.starred).catch(() => {})} />
               <span className="time">{duration(t.durationS)}</span>
             </div>

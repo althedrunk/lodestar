@@ -40,6 +40,11 @@ class Store(context: Context, private val defaultServer: String = "") {
         get() = prefs.getString("pendingPlays", "[]") ?: "[]"
         set(value) = prefs.edit { putString("pendingPlays", value) }
 
+    // Your playlists as the server last sent them, to open them with no signal.
+    var playlists: String?
+        get() = prefs.getString("playlists", null)
+        set(value) = prefs.edit { putString("playlists", value) }
+
     // The full player's visualiser: aurora, spectrum, halo or off. This phone only.
     private val _visualiser = MutableStateFlow(prefs.getString("visualiser", "aurora")!!)
     val visualiser: StateFlow<String> = _visualiser.asStateFlow()

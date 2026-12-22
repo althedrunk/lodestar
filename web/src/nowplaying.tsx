@@ -2,7 +2,7 @@
 // (Aurora, Spectrum or Halo; the same three as the phone app).
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { getAnalyser, sampleRate } from "./audiofx.ts";
-import { Cover, SeekBar } from "./components.tsx";
+import { AddToButton, Cover, SeekBar } from "./components.tsx";
 import { coverAt, duration, qualityLabel } from "./format.ts";
 import { QualityBadge } from "./flaccheck.tsx";
 import * as I from "./icons.tsx";
@@ -224,6 +224,7 @@ export function NowPlaying() {
             <button type="button" className={`icon star big ${starred ? "on" : ""}`} aria-pressed={starred}
               aria-label={starred ? `Remove ${track.title} from your stars` : `Add ${track.title} to your stars`}
               onClick={() => void setTrackStar(track.id, !starred).catch(() => {})}><I.Star size={22} filled={starred} /></button>
+            {starred && <AddToButton track={track} className="big always" />}
           </div>
           <div className="np-progress">
             <SeekBar className="np-bar" time={time} length={length} scrub={scrub} setScrub={setScrub} />

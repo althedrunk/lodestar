@@ -129,6 +129,7 @@ fun SaveSheet(
     onSave: () -> Unit,
     onRemove: () -> Unit,
     onAlbum: (() -> Unit)?,
+    onPlaylist: (() -> Unit)?,
     onClose: () -> Unit,
 ) {
     val c = Ls.colors
@@ -162,6 +163,7 @@ fun SaveSheet(
             if (summary.saved + summary.waiting > 0) {
                 SheetAction(Icons.Close, if (summary.saved == 0) "Stop downloading" else "Remove from this phone", onRemove)
             }
+            if (onPlaylist != null) SheetAction(Icons.AddTo, "Add to a playlist", onPlaylist)
             if (onAlbum != null) SheetAction(Icons.Library, "Go to album", onAlbum)
         }
     }

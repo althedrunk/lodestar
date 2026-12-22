@@ -7,6 +7,8 @@ import { FindArtist } from "./names.tsx";
 import { HomePage } from "./pages/Home.tsx";
 import { ImportPage } from "./pages/Import.tsx";
 import { StatsPage } from "./pages/Stats.tsx";
+import { PlaylistPage } from "./pages/Playlist.tsx";
+import { PlaylistDialogs } from "./playlistui.tsx";
 import { LibraryPage } from "./pages/Library.tsx";
 import { SearchPage } from "./pages/Search.tsx";
 import { DiscoverPage } from "./pages/Discover.tsx";
@@ -31,6 +33,7 @@ function Page() {
   if (section === "import") return <ImportPage />;
   if (section === "stats") return <StatsPage />;
   if (section === "album" && id) return <AlbumPage id={decodeURIComponent(id)} />;
+  if (section === "playlist" && id) return <PlaylistPage key={id} id={Number(id)} />;
   if (section === "artist" && id) return <ArtistPage id={decodeURIComponent(id)} />;
   if (section === "artist" && searchParams.get("name")) return <FindArtist name={searchParams.get("name")!} />;
   return (
@@ -83,6 +86,7 @@ export function App() {
       <PlayerBar />
       {nowPlaying && <NowPlaying />}
       <MobileNav />
+      <PlaylistDialogs />
       <Toasts />
     </div>
   );

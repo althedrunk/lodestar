@@ -259,6 +259,22 @@ db.exec(`
     looked_at INTEGER NOT NULL
   );
 
+  -- Playlists made from your stars (see playlists.ts).
+  CREATE TABLE IF NOT EXISTS playlists (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER                -- deleted; kept a day for Undo
+  );
+  CREATE TABLE IF NOT EXISTS playlist_songs (
+    playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+    track_id TEXT NOT NULL REFERENCES tracks(id),
+    position INTEGER NOT NULL,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (playlist_id, track_id)
+  );
+
   -- Connected scrobbling services (Last.fm, ListenBrainz). Their keys never leave the server.
   CREATE TABLE IF NOT EXISTS integrations (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

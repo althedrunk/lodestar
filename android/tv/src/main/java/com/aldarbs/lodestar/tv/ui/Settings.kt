@@ -154,9 +154,14 @@ private fun BrowsingSection(graph: TvGraph) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Choice("Songs", view == "songs") { graph.setStarsView("songs") }
             Choice("Albums", view == "albums") { graph.setStarsView("albums") }
+            Choice("Playlists", view == "playlists") { graph.setStarsView("playlists") }
         }
         Text(
-            if (view == "songs") "Every song you've starred, newest first." else "Your starred songs grouped into their albums, newest first.",
+            when (view) {
+                "songs" -> "Every song you've starred, newest first."
+                "playlists" -> "The playlists you've made from your stars."
+                else -> "Your starred songs grouped into their albums, newest first."
+            },
             style = Body.copy(fontSize = 15.sp), color = Ls.colors.muted,
         )
     }

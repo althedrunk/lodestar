@@ -2,9 +2,10 @@ import { api } from "../api.ts";
 import { Cover, Loading, PlayButton, Problem, Section, Tile, TrackList, previewOf } from "../components.tsx";
 import { coverAt, friendlyNote, longDuration, plural, qualityLabel, untilText } from "../format.ts";
 import { useLoad, useTitle } from "../hooks.ts";
-import { Layers, Shuffle, Star } from "../icons.tsx";
+import { AddTo, Layers, Shuffle, Star } from "../icons.tsx";
 import { CopiesSheet } from "../copies.tsx";
 import { toast } from "../toast.ts";
+import { askPlaylist } from "../playlists.ts";
 import { useCallback, useState } from "react";
 import { latest, refreshLibrary, setAlbumStar, useLibrary } from "../library.ts";
 import { currentOf, playPreview, playTracks, toggle, usePlayer } from "../player.ts";
@@ -77,6 +78,7 @@ export function AlbumPage({ id }: { id: string }) {
               <Star size={16} filled={all} />{all ? "In your stars" : "Star album"}
             </button>
             <button type="button" className="icon big" aria-label={`Shuffle ${data.title}`} disabled={!ready.length} onClick={() => playTracks(ready, undefined, { shuffle: true })}><Shuffle size={20} /></button>
+            {starred.length > 0 && <button type="button" className="icon big" aria-label={`Add your stars from ${data.title} to a playlist`} title="Add to a playlist" onClick={() => askPlaylist(starred, data.title)}><AddTo size={20} /></button>}
           </div>
           {notFound && data.waiting && (
             <div className="waiting-card" role="status">

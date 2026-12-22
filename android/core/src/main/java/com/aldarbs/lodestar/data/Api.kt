@@ -108,6 +108,27 @@ class Api(private val http: OkHttpClient, private val store: Store, private val 
     suspend fun findBetter(trackId: String) { call("/api/tracks/${seg(trackId)}/flac-check/better", "POST") }
     suspend fun keepCopy(trackId: String) { call("/api/tracks/${seg(trackId)}/flac-check/keep", "POST") }
 
+    // Playlists, made from your stars (see Playlists.kt).
+    suspend fun playlists(): List<Playlist> = get<PlaylistsReply>("/api/playlists").playlists
+    suspend fun createPlaylist(name: String, trackIds: List<String>): Playlist =
+        json.decodeFromString(call("/api/playlists", "POST", buildJsonObject { put("name", name); putJsonArray("trackIds") { trackIds.forEach { add(it) } } }))
+    suspend fun changePlaylist(id: Int, name: String? = null, trackIds: List<String>? = null) {
+        call("/api/playlists/$id", "PATCH", buildJsonObject {
+            if (name != null) put("name", name)
+            if (trackIds != null) putJsonArray("trackIds") { trackIds.forEach { add(it) } }
+        })
+    }
+    suspend fun deletePlaylist(id: Int) { call("/api/playlists/$id", "DELETE") }
+    suspend fun restorePlaylist(id: Int) { call("/api/playlists/$id/restore", "POST") }
+    // at: before which song (from 0), or the end when it's left out.
+    suspend fun addToPlaylist(id: Int, trackIds: List<String>, at: Int? = null) {
+        call("/api/playlists/$id/songs", "POST", buildJsonObject {
+            putJsonArray("trackIds") { trackIds.forEach { add(it) } }
+            if (at != null) put("at", at)
+        })
+    }
+    suspend fun removeFromPlaylist(id: Int, trackId: String) { call("/api/playlists/$id/songs/${seg(trackId)}", "DELETE") }
+
     suspend fun nowPlaying(id: String) { call("/api/tracks/${seg(id)}/now-playing", "POST") }
     suspend fun played(id: String, startedAt: Long) {
         call("/api/tracks/${seg(id)}/played", "POST", buildJsonObject { put("startedAt", startedAt) })

@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,49 +83,11 @@ fun SearchScreen(graph: TvGraph, go: Go) {
         busy = false
     }
 
-    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        if (r.resultCode == Activity.RESULT_OK) {
-            r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { query = it }
-        }
-    }
-    fun listen() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a song, album or artist")
-        runCatching { voice.launch(intent) }.onFailure { graph.say("Voice search isn't available on this TV") }
-    }
-
     Row(Modifier.fillMaxSize().padding(ScreenPadding), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
         // The query and the letter grid.
         Column(Modifier.width(376.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Search", style = Headline.copy(fontSize = 34.sp, letterSpacing = (-1.2).sp), color = c.ink, modifier = Modifier.padding(bottom = 6.dp))
-            Row(
-                Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(16.dp)).background(c.surface).padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Search, null, tint = c.muted, modifier = Modifier.size(20.dp))
-                Text(
-                    if (query.isEmpty()) "Songs, albums, artists" else query.takeLast(24) + "▏",
-                    style = Body.copy(fontSize = 20.sp), color = if (query.isEmpty()) c.faint else c.inkHi,
-                    maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.weight(1f).padding(start = 12.dp),
-                )
-            }
-            Spacer(6.dp)
-            for ((r, row) in KEYS.withIndex()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((i, ch) in row.withIndex()) {
-                        Key(ch.toString(), Modifier.width(56.dp).let { if (r == 0 && i == 0) it.focusRequester(firstKey) else it }) { query += ch }
-                    }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Key("Space", Modifier.width(120.dp)) { if (query.isNotEmpty() && !query.endsWith(" ")) query += " " }
-                Key(null, Modifier.width(56.dp), icon = Icons.Erase, label = "Delete") { query = query.dropLast(1) }
-                Key("Clear", Modifier.width(184.dp)) { query = "" }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Key("Say it", Modifier.width(376.dp), icon = Icons.Mic) { listen() }
-            }
+            Letters(graph, query, { query = it }, "Songs, albums, artists", firstKey, icon = Icons.Search, say = "Say a song, album or artist")
         }
 
         // Results.
@@ -165,6 +128,52 @@ fun SearchScreen(graph: TvGraph, go: Go) {
                 }
             }
         }
+    }
+}
+
+// What you've typed, the letter grid that types it, and a key to say it instead. Playlists use it
+// too, to name one and to look through your stars.
+@Composable
+fun Letters(graph: TvGraph, text: String, onText: (String) -> Unit, hint: String, first: FocusRequester, icon: ImageVector? = null, say: String) {
+    val c = Ls.colors
+    val change by rememberUpdatedState(onText)
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == Activity.RESULT_OK) {
+            r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { change(it) }
+        }
+    }
+    fun listen() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, say)
+        runCatching { voice.launch(intent) }.onFailure { graph.say("Voice search isn't available on this TV") }
+    }
+    Row(
+        Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(16.dp)).background(c.surface).padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) Icon(icon, null, tint = c.muted, modifier = Modifier.padding(end = 12.dp).size(20.dp))
+        Text(
+            if (text.isEmpty()) hint else text.takeLast(24) + "▏",
+            style = Body.copy(fontSize = 20.sp), color = if (text.isEmpty()) c.faint else c.inkHi,
+            maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.weight(1f),
+        )
+    }
+    Spacer(6.dp)
+    for ((r, row) in KEYS.withIndex()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((i, ch) in row.withIndex()) {
+                Key(ch.toString(), Modifier.width(56.dp).let { if (r == 0 && i == 0) it.focusRequester(first) else it }) { onText(text + ch) }
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Key("Space", Modifier.width(120.dp)) { if (text.isNotEmpty() && !text.endsWith(" ")) onText("$text ") }
+        Key(null, Modifier.width(56.dp), icon = Icons.Erase, label = "Delete") { onText(text.dropLast(1)) }
+        Key("Clear", Modifier.width(184.dp)) { onText("") }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Key("Say it", Modifier.width(376.dp), icon = Icons.Mic) { listen() }
     }
 }
 

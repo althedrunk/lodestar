@@ -52,4 +52,5 @@ export function Link({ to, onClick, ...props }: AnchorHTMLAttributes<HTMLAnchorE
 }
 
 export const albumPath = (id: string) => `/album/${id}`;
+export const playlistPath = (id: number) => `/playlist/${id}`;
 export const artistPath = (id: string) => `/artist/${id}`;

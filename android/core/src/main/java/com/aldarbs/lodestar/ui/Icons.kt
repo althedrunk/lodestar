@@ -75,5 +75,10 @@ object Icons {
     val Tv = line("tv", rect(3f, 4.5f, 18f, 12.5f, 2f), "M8.5 20.5h7M12 17v3.5")
     val Mic = line("mic", rect(9f, 3f, 6f, 11f, 3f), "M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21")
     val Erase = line("erase", "M9 5h11v14H9l-6-7z", "M12.5 9.5l5 5M17.5 9.5l-5 5")
+    val Plus = line("plus", "M12 5v14M5 12h14", width = 2f)
+    val AddTo = line("add-to", "M4 6h13M4 11h13M4 16h7M17.5 14v7M14 17.5h7")
+    val Playlist = line("playlist", "M4 6h16M4 11h10M4 16h7", circle(15.5f, 17.5f, 2.5f), "M18 17.5V10l3 1")
+    val Grip = solid("grip", circle(9f, 6f, 1.5f), circle(15f, 6f, 1.5f), circle(9f, 12f, 1.5f), circle(15f, 12f, 1.5f), circle(9f, 18f, 1.5f), circle(15f, 18f, 1.5f))
+    val Edit = line("edit", "M4 20h4L19 9l-4-4L4 16zM13 7l4 4")
     val Tick = line("tick", "M5 12.5l4.5 4.5L19 7.5", width = 2.6f)
 }

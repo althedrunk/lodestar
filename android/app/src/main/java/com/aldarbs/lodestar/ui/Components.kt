@@ -282,7 +282,7 @@ fun TrackRow(
     val c = Ls.colors
     val ready = track.starred && track.ready
     val note = statusNote(track)
-    // Hold a song for its sheet: download it, remove it, or go to its album.
+    // Hold a song for its sheet: download it, remove it, put it in a playlist, or go to its album.
     val saves = LocalSaves.current
     val saved = saves?.state?.summary(listOf(track.id))
     Row(

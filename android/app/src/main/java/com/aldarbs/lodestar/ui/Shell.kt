@@ -60,12 +60,14 @@ import com.aldarbs.lodestar.Auth
 import com.aldarbs.lodestar.Graph
 import com.aldarbs.lodestar.Message
 import com.aldarbs.lodestar.data.UNDO_MS
+import com.aldarbs.lodestar.ui.screens.AddSongsScreen
 import com.aldarbs.lodestar.ui.screens.AlbumScreen
 import com.aldarbs.lodestar.ui.screens.ArtistScreen
 import com.aldarbs.lodestar.ui.screens.DiscoverScreen
 import com.aldarbs.lodestar.ui.screens.HomeScreen
 import com.aldarbs.lodestar.ui.screens.LibraryScreen
 import com.aldarbs.lodestar.ui.screens.NowPlaying
+import com.aldarbs.lodestar.ui.screens.PlaylistScreen
 import com.aldarbs.lodestar.ui.screens.RemotePlayer
 import com.aldarbs.lodestar.ui.screens.StatsScreen
 import com.aldarbs.lodestar.ui.screens.SearchScreen
@@ -83,6 +85,8 @@ class Go(private val nav: NavHostController, private val openTab: (String) -> Un
     fun tab(route: String) = openTab(route)
     fun back() = nav.popBackStack()
     fun stats() = nav.navigate("stats")
+    fun playlist(id: Int) = nav.navigate("playlist/$id")
+    fun addSongs(id: Int) = nav.navigate("playlist/$id/add")
 }
 
 @Composable
@@ -200,6 +204,8 @@ private fun Shell(graph: Graph, activity: Activity) {
             composable("album/{id}") { AlbumScreen(graph, go, Uri.decode(it.arguments?.getString("id") ?: "")) }
             composable("artist/{id}") { ArtistScreen(graph, go, Uri.decode(it.arguments?.getString("id") ?: "")) }
             composable("stats") { StatsScreen(graph, go) }
+            composable("playlist/{id}") { PlaylistScreen(graph, go, it.arguments?.getString("id")?.toIntOrNull() ?: 0) }
+            composable("playlist/{id}/add") { AddSongsScreen(graph, go, it.arguments?.getString("id")?.toIntOrNull() ?: 0) }
         }
         // A solid strip behind the clock and battery, so pages don't scroll under them.
         Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(c.bg))
@@ -242,7 +248,20 @@ private fun Shell(graph: Graph, activity: Activity) {
                 sheet = null
             },
             onAlbum = target.albumId?.takeIf { target.album == null }?.let { id -> { sheet = null; nowPlaying = false; go.album(id) } },
+            onPlaylist = if (target.album == null && target.tracks.size == 1) { { sheet = null; graph.addTo.value = PlaylistAsk(target.tracks, target.title) } } else null,
             onClose = { sheet = null },
+        )
+    }
+    val addTo by graph.addTo.collectAsStateWithLifecycle()
+    addTo?.let { ask ->
+        PlaylistSheet(
+            graph, ask,
+            onMade = { made ->
+                graph.addTo.value = null
+                // Made on its own: open it, ready for songs.
+                if (ask.tracks.isEmpty()) { go.playlist(made.id); go.addSongs(made.id) }
+            },
+            onClose = { graph.addTo.value = null },
         )
     }
     PlayOnSheet(graph)
