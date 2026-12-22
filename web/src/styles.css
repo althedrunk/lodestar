@@ -235,8 +235,8 @@ img.cover.loading { opacity: 0; color: transparent; }
 .track.current { background: rgb(var(--fg-rgb) / 0.05); }
 .num { position: relative; width: 26px; flex: none; display: flex; justify-content: flex-end; align-items: center; font-size: 14px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .hover-play { position: absolute; right: -4px; top: 50%; translate: 0 -50%; width: 30px; height: 30px; border-radius: 50%; border: 0; background: none; color: var(--ink); display: none; align-items: center; justify-content: center; }
-.track.ready:hover .hover-play, .hover-play:focus-visible { display: inline-flex; }
-.track.ready:hover .num .n, .track.ready:hover .num .bars { visibility: hidden; }
+.track:is(.ready, .can-preview):hover .hover-play, .hover-play:focus-visible { display: inline-flex; }
+.track:is(.ready, .can-preview):hover .num :is(.n, .bars) { visibility: hidden; }
 .thumb-wrap { position: relative; flex: none; }
 .thumb, .thumb-wrap .cover { width: 44px; height: 44px; border-radius: 4px; flex: none; }
 .thumb-play { position: absolute; inset: 0; border: 0; border-radius: 4px; background: rgb(0 0 0 / 0.55); color: #fff; display: none; align-items: center; justify-content: center; }
