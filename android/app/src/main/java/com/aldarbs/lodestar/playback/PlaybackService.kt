@@ -1,11 +1,15 @@
 // Keeps music playing with the app in the background, and gives the player a media session:
 // the notification, lock screen, headphones, Bluetooth and Android Auto all go through it.
-// It's a library session, so Android Auto can also browse your music (CarLibrary). While you're
-// playing on a TV, the session follows the TV instead (TvSessionPlayer).
+// It's a library session, so Android Auto can also browse your music (CarLibrary), and it
+// offers a shuffle button that stays lit while shuffle is on. While you're playing on a TV, the
+// session follows the TV instead (TvSessionPlayer), without the shuffle button.
 package com.aldarbs.lodestar.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import androidx.annotation.OptIn
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
@@ -23,7 +27,14 @@ class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
     private val scope = MainScope()
     private var tvPlayer: TvSessionPlayer? = null
+    private val shuffleWatch = object : Player.Listener {
+        @OptIn(UnstableApi::class)
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            if (session?.player !is TvSessionPlayer) session?.setMediaButtonPreferences(listOf(CarLibrary.shuffleButton(shuffleModeEnabled)))
+        }
+    }
 
+    @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
         val graph = (application as LodestarApp).graph
@@ -33,11 +44,18 @@ class PlaybackService : MediaLibraryService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().also { it.setSmallIcon(R.drawable.ic_notification) })
-        session = MediaLibrarySession.Builder(this, graph.player.exo, CarLibrary(graph, scope)).setSessionActivity(open).build()
+        val exo = graph.player.exo
+        session = MediaLibrarySession.Builder(this, exo, CarLibrary(graph, scope))
+            .setSessionActivity(open)
+            .setMediaButtonPreferences(listOf(CarLibrary.shuffleButton(exo.shuffleModeEnabled)))
+            .build()
+        exo.addListener(shuffleWatch)
         val tv = TvSessionPlayer(graph.playOn, scope).also { tvPlayer = it }
         scope.launch {
             graph.playOn.target.map { it != null }.distinctUntilChanged().collect { onTv ->
-                session?.player = if (onTv) tv else graph.player.exo
+                val s = session ?: return@collect
+                s.player = if (onTv) tv else exo
+                s.setMediaButtonPreferences(if (onTv) emptyList() else listOf(CarLibrary.shuffleButton(exo.shuffleModeEnabled)))
             }
         }
     }
@@ -51,6 +69,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        (application as LodestarApp).graph.player.exo.removeListener(shuffleWatch)
         session?.release()
         session = null
         tvPlayer?.release()
