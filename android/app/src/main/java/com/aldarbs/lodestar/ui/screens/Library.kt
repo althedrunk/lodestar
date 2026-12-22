@@ -65,6 +65,25 @@ private fun Track.matches(words: List<String>): Boolean {
     return words.all { it in hay }
 }
 
+// What the songs that pass really are (as on the website). Hi-Res takes CD quality where no
+// 24-bit copy exists, so it says how many of each there are.
+private fun whatPasses(starred: List<Track>): String {
+    val ready = starred.filter { it.ready }
+    if (ready.isEmpty()) return "None of these songs have a copy yet."
+    // Nothing is below your quality yet some aren't FLAC: you chose Compact.
+    if (ready.any { it.quality?.format != "flac" }) return "You chose Compact in Settings, so any copy will do."
+    val hires = ready.count { (it.quality?.bitDepth ?: 16) > 16 || (it.quality?.sampleRate ?: 44100) > 48000 }
+    val cd = ready.size - hires
+    val waiting = starred.size - ready.size
+    val passes = if (ready.size == 1) "The one song with a copy is lossless, in ${if (hires == 1) "Hi-Res" else "CD quality"}."
+    else "All ${ready.size} songs with a copy are lossless: " + when {
+        hires == 0 -> "all CD quality."
+        cd == 0 -> "all Hi-Res."
+        else -> "$hires Hi-Res and $cd CD quality."
+    }
+    return if (waiting > 0) "$passes ${plural(waiting, "song")} still ${if (waiting == 1) "has" else "have"} no copy." else passes
+}
+
 private data class AlbumGroup(val id: String, val title: String, val artist: String, val cover: String?, val songs: Int, val whole: Boolean)
 private data class ArtistGroup(val id: String?, val name: String, val cover: String?, val songs: Int)
 
@@ -204,7 +223,7 @@ fun LibraryScreen(graph: Graph, go: Go) {
                     val open = lower.count { it.upgrade != "kept" }
                     Text(
                         when {
-                            lower.isEmpty() && words.isEmpty() -> "Every song you've starred meets the quality you chose in Settings."
+                            lower.isEmpty() && words.isEmpty() -> whatPasses(allSongs)
                             lower.isEmpty() -> "None of these are below your quality."
                             open == 0 -> "You chose to keep these as they are."
                             else -> "${plural(open, "song")} ${if (open == 1) "is" else "are"} below the quality you chose in Settings. " +

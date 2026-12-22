@@ -59,6 +59,8 @@ export async function readFileInfo(entry: Entry): Promise<AudioFile> {
     info.sampleRate = meta.format.sampleRate ?? null;
     info.bitDepth = meta.format.bitsPerSample ?? null;
     if (meta.format.lossless && ext !== "flac") info.format = ext;
+    // Named FLAC but really an MP3 or AAC inside: go by what it is, not what it's called.
+    if (ext === "flac" && meta.format.lossless === false) info.format = /^mpeg$/i.test(meta.format.container ?? "") ? "mp3" : "m4a";
     info.rgGain = meta.common.replayGainTrackGain?.dB ?? null;
     info.rgPeak = meta.common.replayGainTrackPeak?.ratio ?? null;
     if (info.rgGain != null) info.rgSource = "tag";
