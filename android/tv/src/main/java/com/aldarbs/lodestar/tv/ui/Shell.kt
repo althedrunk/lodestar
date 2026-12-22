@@ -169,7 +169,7 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
         )
     }
     // Something started from your phone (Play on): show the player.
-    LaunchedEffect(Unit) { graph.remote.played.collect { go.player() } }
+    LaunchedEffect(Unit) { graph.remote.played.collect { if (graph.player.ui.value.visible) go.player() } }
     // An album picked from the TV's home screen: show it playing.
     LaunchedEffect(Unit) { graph.showPlayer.collect { if (it) { go.player(); graph.showPlayer.value = false } } }
     // Each page keeps its scroll and what was focused while another opens over it, so Back lands

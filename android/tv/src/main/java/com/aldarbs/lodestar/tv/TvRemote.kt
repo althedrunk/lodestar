@@ -18,15 +18,15 @@ import com.aldarbs.lodestar.playback.Sleep
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,8 +89,9 @@ class TvRemote(
     private val audio = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
 
     // Fires when the phone starts something, so the TV can show the player.
-    private val _played = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val played: SharedFlow<Unit> = _played.asSharedFlow()
+    // Kept until the screens hear it: just after opening, the TV can take a command before they're up.
+    private val _played = Channel<Unit>(Channel.CONFLATED)
+    val played: Flow<Unit> = _played.receiveAsFlow()
 
     // The guest link while it's on. The server has the last word: it says when it ends.
     private val _guests = MutableStateFlow<GuestLink?>(null)
@@ -195,9 +196,9 @@ class TvRemote(
                     if (tracks.isEmpty()) return@launch
                     player.playTracks(tracks, startId = command.startId, shuffle = command.shuffle)
                     command.positionMs?.takeIf { it > 1000 }?.let { at -> delay(400); player.seekTo(at) }
-                    _played.tryEmit(Unit)
+                    _played.trySend(Unit)
                 }
-                "preview" -> command.song?.let { player.playPreview(it); _played.tryEmit(Unit) }
+                "preview" -> command.song?.let { player.playPreview(it); _played.trySend(Unit) }
                 "toggle" -> player.toggle()
                 "pause" -> if (player.ui.value.playing) player.toggle()
                 "resume" -> if (!player.ui.value.playing) player.toggle()
