@@ -291,6 +291,12 @@ function fail(grabId: number, error: string) {
   }
 }
 
+// The songs themselves packed compressed can't be streamed, whatever is blocked: says so plainly.
+function packedSongs(failMessage: string | null | undefined): string | null {
+  const packed = dysk.compressedFile(failMessage);
+  return packed && !packed.extra ? `${packed.name} is compressed inside its archive, and only uncompressed files can be streamed` : null;
+}
+
 // Follows one import in InfiniDysk to the end.
 async function checkGrab(grab: GrabRow): Promise<void> {
   if (!grab.nzo_id) return fail(grab.id, "Never reached InfiniDysk");
@@ -308,8 +314,18 @@ async function checkGrab(grab: GrabRow): Promise<void> {
   const slot = await dysk.historySlot(grab.nzo_id);
   if (!slot) return fail(grab.id, "The import left InfiniDysk");
   if (slot.status !== "Completed") {
+    // A compressed rip log or cue sheet: InfiniDysk is told to leave those out and goes again.
+    const again = await dysk.retryWithoutExtras(grab.nzo_id, slot.fail_message,
+      (id) => run("UPDATE grabs SET nzo_id = ?, created_at = ?, updated_at = ? WHERE id = ?", id, now(), now(), grab.id))
+      .catch((e) => { log.warn(`Couldn't retry "${grab.release}" without its extras: ${message(e)}`); return null; });
+    if (again) {
+      log.info(`"${grab.release}": ${again.file} was compressed; InfiniDysk now skips ${again.added.join(", ") || "it"}, importing again (${again.id})`);
+      note(grab.album_id, "info", `${again.file} in it was compressed, so InfiniDysk now leaves out files like that. Trying it again`);
+      setStage(grab.album_id, "importing", { progress: null });
+      return;
+    }
     await dysk.forgetHistory(grab.nzo_id).catch(() => {});
-    return fail(grab.id, `InfiniDysk: ${slot.fail_message || slot.status || "failed"}`);
+    return fail(grab.id, `InfiniDysk: ${packedSongs(slot.fail_message) ?? (slot.fail_message || slot.status || "failed")}`);
   }
   const dir = dysk.contentDir(slot);
   if (!dir) return fail(grab.id, "InfiniDysk reported no folder");
