@@ -53,6 +53,14 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
+// The sleep timer: stop after some minutes (fading out over the last few seconds), at the end of
+// the song that's playing, or at the end of the album (when the next song is from another one).
+sealed interface Sleep {
+    data class After(val minutes: Int, val endsAt: Long) : Sleep
+    data object EndOfSong : Sleep
+    data object EndOfAlbum : Sleep
+}
+
 data class PlayerUi(
     val current: Track? = null,
     val preview: Boolean = false,
@@ -141,6 +149,12 @@ class PlayerHub(
                 announced = false
                 mediaItem?.mediaId?.let { id -> lately = (lately.filter { it != id } + id).takeLast(10) }
                 topUp()
+                stopAtEndIfDue()
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // The sleep timer's stop at the end of a song or album has happened.
+                if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) setSleep(null)
             }
 
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -193,7 +207,52 @@ class PlayerHub(
     // only turns down, never up, so nothing can distort. Songs without a level (previews, older
     // downloads) use the middle of what's queued.
     private fun applyLevel() {
-        if (!fading) exo.volume = levelFor(previewTrack ?: currentSong())
+        if (!fading) exo.volume = levelFor(previewTrack ?: currentSong()) * dim
+    }
+
+    // ---- Sleep timer
+
+    private val _sleep = MutableStateFlow<Sleep?>(null)
+    val sleep: StateFlow<Sleep?> = _sleep.asStateFlow()
+    private var sleepJob: Job? = null
+    // How far the sleep timer has turned the music down as it fades out (1: not at all).
+    private var dim = 1f
+
+    // minutes: stop after this long. Or EndOfSong / EndOfAlbum; null turns it off.
+    fun setSleep(sleep: Sleep?) {
+        sleepJob?.cancel()
+        sleepJob = null
+        if (dim != 1f) { dim = 1f; applyLevel() }
+        _sleep.value = sleep
+        stopAtEndIfDue()
+        if (sleep is Sleep.After) sleepJob = scope.launch {
+            val fadeMs = 12_000L
+            delay((sleep.endsAt - android.os.SystemClock.elapsedRealtime() - fadeMs).coerceAtLeast(0))
+            val start = android.os.SystemClock.elapsedRealtime()
+            while (isActive && exo.isPlaying) {
+                val f = ((android.os.SystemClock.elapsedRealtime() - start).toFloat() / fadeMs).coerceIn(0f, 1f)
+                dim = 1f - f
+                applyLevel()
+                tail?.let { if (it.isPlaying) it.volume = it.volume.coerceAtMost(dim) }
+                if (f >= 1f) break
+                delay(100)
+            }
+            if (exo.isPlaying) exo.pause()
+            endFade()
+            dim = 1f
+            applyLevel()
+            _sleep.value = null
+            sleepJob = null
+        }
+    }
+
+    // Stopping at the end of the song, or of the album when the next song is from another one.
+    private fun stopAtEndIfDue() {
+        exo.pauseAtEndOfMediaItems = when (_sleep.value) {
+            Sleep.EndOfSong -> true
+            Sleep.EndOfAlbum -> currentSong()?.let { now -> nextSong()?.albumId != now.albumId || now.albumId.isEmpty() } ?: true
+            else -> false
+        }
     }
 
     private fun levelFor(track: Track?): Float {
@@ -267,7 +326,7 @@ class PlayerHub(
                 val left = duration - exo.currentPosition
                 val current = currentSong()
                 val id = exo.currentMediaItem?.mediaId
-                val worthIt = previewTrack == null && exo.repeatMode != Player.REPEAT_MODE_ONE && exo.hasNextMediaItem() &&
+                val worthIt = previewTrack == null && exo.repeatMode != Player.REPEAT_MODE_ONE && exo.hasNextMediaItem() && !exo.pauseAtEndOfMediaItems &&
                     duration > fadeMs * 3 && !flowsOn(current, nextSong())
                 when {
                     !worthIt || id == null -> delay(1_000)
@@ -295,13 +354,13 @@ class PlayerHub(
     }
 
     private fun startFade(t: ExoPlayer, going: Track?, fadeMs: Long) {
-        val outLevel = levelFor(going)
+        val outLevel = levelFor(going) * dim
         fading = true
         t.play()
         exo.volume = 0f
         ownSeek = true
         try { exo.seekToNextMediaItem() } finally { ownSeek = false }
-        val inLevel = levelFor(currentSong())
+        val inLevel = levelFor(currentSong()) * dim
         fadeRamp?.cancel()
         fadeRamp = scope.launch {
             val start = android.os.SystemClock.elapsedRealtime()

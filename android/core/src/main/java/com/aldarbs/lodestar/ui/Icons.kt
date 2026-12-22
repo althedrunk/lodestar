@@ -69,6 +69,7 @@ object Icons {
     val Note = line("note", "M9 18V5l11-2v13", circle(6.5f, 18f, 2.5f), circle(17.5f, 16f, 2.5f))
     val Lyrics = line("lyrics", "M4 6h16M4 11h12M4 16h8", circle(17.5f, 18f, 2.5f), "M20 18V10")
     val Queue = line("queue", "M4 6h12M4 11h12M4 16h7", "M15.5 13.5v7l5.5-3.5z")
+    val Moon = line("moon", "M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z")
     val Volume = line("volume", "M4 9v6h4l5 4V5L8 9z", "M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12")
     val VolumeLow = line("volume-low", "M4 9v6h4l5 4V5L8 9z", "M16.5 8.5a5 5 0 010 7")
     val Tv = line("tv", rect(3f, 4.5f, 18f, 12.5f, 2f), "M8.5 20.5h7M12 17v3.5")

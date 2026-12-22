@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Installs its own updates from GitHub (TvUpdater). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Lodestar's row of albums on the TV's home screen (TvHomeRow). -->
+    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
 
     <!-- A TV app: a remote, no touch screen. -->
     <uses-feature android:name="android.software.leanback" android:required="true" />
@@ -32,7 +34,24 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- Albums picked from Lodestar's row on the home screen. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="lodestar-tv" />
+            </intent-filter>
         </activity>
+
+        <!-- The home screen asks for Lodestar's row after it's installed. -->
+        <receiver
+            android:name=".TvHomeRow$Initialize"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.tv.action.INITIALIZE_PROGRAMS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </receiver>
 
         <!-- Keeps music playing behind other apps; its media session puts what's playing on the
              TV's home screen and lets the remote's play and pause buttons work anywhere. -->
