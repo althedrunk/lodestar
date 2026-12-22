@@ -142,15 +142,16 @@ async function startGrab(albumId: string): Promise<void> {
   const state = get<{ next_try_at: number | null }>("SELECT next_try_at FROM album_search WHERE album_id = ?", albumId);
   if (state?.next_try_at && state.next_try_at > now()) return;
 
-  // A release is used up for this album once it failed (in the last week), or once it was
-  // matched after the newest star: it was checked for every starred song by then.
+  // A release is used up for this album once it failed (in the last week, unless you asked for
+  // another go), or once it was matched after the newest star: it was checked for every starred
+  // song by then.
   const newestStar = get<{ at: number }>(
     `SELECT MAX(s.starred_at) AS at FROM stars s JOIN tracks t ON t.id = s.track_id
      WHERE t.album_id = ? AND s.removed_at IS NULL`, albumId,
   )?.at ?? 0;
   const grabs = all<GrabRow>("SELECT * FROM grabs WHERE album_id = ? ORDER BY id DESC", albumId);
   const usedUpGrabs = grabs
-    .filter((g) => (g.status === "failed" && now() - g.updated_at < 7 * 24 * 3600 * 1000) || (g.status === "done" && g.updated_at >= newestStar));
+    .filter((g) => (g.status === "failed" && !g.retry && now() - g.updated_at < 7 * 24 * 3600 * 1000) || (g.status === "done" && g.updated_at >= newestStar));
   const usedUp = new Set(usedUpGrabs.map((g) => g.guid));
   // The same release posted on another indexer holds the same files. (A failed download
   // may just be that indexer's copy, so only releases that came through count.)
@@ -192,6 +193,10 @@ async function startGrab(albumId: string): Promise<void> {
   if (!next) {
     candidates ??= await candidatesFor(album);
     next = candidates.find((c) => untried(c) && (onlyBetter ? isPreferredKind(c, "lossless") : !strict || isPreferredKind(c, choice)));
+    // Copies you asked to try again that the search no longer lists.
+    next ??= grabs.filter((g) => g.status === "failed" && g.retry && g.url)
+      .map((g) => ({ guid: g.guid, release: g.release, url: g.url, indexer: g.indexer, size: g.size ?? 0, format: g.format }))
+      .find((c) => !usedUp.has(c.guid) && !blocked.has(c.guid) && !flaggedGuids.has(c.guid) && (!strict || isPreferredKind(c, wantedKind)));
     fromSearch = Boolean(next);
   }
   candidates ??= [];
@@ -242,6 +247,7 @@ async function startGrab(albumId: string): Promise<void> {
     albumId, next.guid, next.release, next.url, next.indexer, next.size, next.format, created, created, chosen ? 1 : 0,
   );
   const grabId = Number(grab.lastInsertRowid);
+  run("UPDATE grabs SET retry = 0 WHERE album_id = ? AND guid = ?", albumId, next.guid);
   const attempt = grabs.length + 1;
   setStage(albumId, "found", { release: next.release, indexer: next.indexer, format: next.format, hires: "hires" in next ? Boolean(next.hires) : false, size: next.size, attempt, progress: null });
   note(albumId, "info", `Found "${next.release}"${next.indexer ? ` on ${next.indexer}` : ""} · ${[formatText(next), sizeText(next.size)].filter(Boolean).join(" · ")}`);

@@ -1000,6 +1000,36 @@ body.locked { overflow: hidden; }
 .import-tabs.glide a { position: relative; z-index: 1; }
 .import-head { gap: 18px; }
 .import-lede { margin: -14px 0 0; font-size: 16px; color: var(--muted); max-width: 640px; line-height: 1.5; }
+/* Health: what didn't work, and why. */
+.import-tabs .tab-count { margin-left: 0; }
+.needs-you-link.didnt-work { margin-top: 0; background: color-mix(in srgb, var(--warn) 8%, transparent); border-color: color-mix(in srgb, var(--warn) 32%, transparent); }
+.needs-you-link.didnt-work:hover { background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.recent-dot-warn { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--warn); }
+.health-card { padding-bottom: 16px; border-color: var(--line) !important; }
+.reasons { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.reasons > li, .import-reason { padding-left: 14px; border-left: 2px solid color-mix(in srgb, var(--warn) 55%, transparent); min-width: 0; }
+.reasons p, .import-reason p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--soft); }
+.reasons strong, .import-reason strong { font-size: 14px; font-weight: 600; color: var(--ink); }
+.reason-count { margin-left: 8px; font-size: 12.5px; color: var(--muted); }
+.reasons details, .import-reason details { margin-top: 4px; font-size: 12.5px; color: var(--muted); }
+.reasons summary, .import-reason summary { width: fit-content; cursor: pointer; }
+.reasons summary:hover, .import-reason summary:hover { color: var(--ink); }
+.reasons details ul { list-style: none; margin: 8px 0 2px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.reasons details li { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.import-reason details p { margin-top: 6px; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.health-hint { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.health-hint a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
+.health-sorted { border-bottom: 1px solid var(--line); }
+.health-sorted .recent-row { border-bottom: 0; }
+.health-sorted .recent-text > span:not(.recent-title) { white-space: normal; }
+.health-card .waiting-actions .text-button { align-self: center; }
+.health-sorted .reasons { margin: 4px 4px 18px 58px; max-width: 720px; }
+.health-tally { margin: 0; max-width: 520px; }
+.health-tally div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.health-tally dt { color: var(--soft); }
+.health-tally dd { margin: 0; color: var(--ink); font-variant-numeric: tabular-nums; }
+.import-tabs a { white-space: nowrap; }
+@media (max-width: 600px) { .import-tabs a { padding: 0 11px; gap: 7px; } .import-tabs a > svg { display: none; } .health-sorted .reasons { margin-left: 4px; } }
 .import-section .section-head { align-items: center; }
 .import-section .section-head h2 { font-size: 20px; }
 .section-link { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--muted); transition: color 0.15s; }

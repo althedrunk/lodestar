@@ -53,6 +53,19 @@ export interface Import {
   note: string | null; at: number; suggestions: ImportSuggestion[];
   album: { id: string; title: string; artist: string; cover: string | null } | null;
   songs: ImportSong[] | null;
+  reason?: Reason | null;
+}
+// Why something failed, in plain words, and whether the same copy could work on another go.
+export interface Reason { kind: string; title: string; detail: string; again: boolean }
+export interface FailedCopy { id: number; release: string; source: string | null; at: number; reason: Reason; technical: string | null; again: boolean }
+export interface HealthAlbum { album: { id: string; title: string; artist: string; cover: string | null }; copies: FailedCopy[]; at: number }
+export interface ImportHealth {
+  stuck: (HealthAlbum & { songs: number; note: string | null; retryAt: number })[];
+  trying: (HealthAlbum & { songs: number; stage: ActivityStage })[];
+  sorted: (HealthAlbum & { plays: boolean })[];
+  imports: Import[]; working: Import[]; added: { id: string; note: string | null }[];
+  worked: number; failed: number; unfound: number;
+  reasons: { kind: string; title: string; count: number }[];
 }
 // A file held back because it runs the same length as a starred song still waiting for one.
 export interface Lookalike {
@@ -290,6 +303,9 @@ export const api = {
   uploadLooseNzb: (file: File) => sendFile<{ id: string }>("/api/imports/nzb", file),
   adoptImport: (id: string, albumId: string, tracks?: string[]) =>
     call<unknown>(`/api/imports/${seg(id)}/adopt`, { method: "POST", body: JSON.stringify({ albumId, tracks }) }),
+  importHealth: () => call<ImportHealth>("/api/imports/health"),
+  retryImport: (id: string) => call<{ id: string }>(`/api/imports/${seg(id)}/retry`, { method: "POST" }),
+  retryAlbum: (albumId: string) => call<unknown>(`/api/albums/${seg(albumId)}/retry`, { method: "POST" }),
   ignoreImport: (id: string) => call<unknown>(`/api/imports/${seg(id)}/ignore`, { method: "POST" }),
   removeImport: (id: string) => call<unknown>(`/api/imports/${seg(id)}`, { method: "DELETE" }),
   lookAgain: (albumId: string) => call<unknown>(`/api/albums/${seg(albumId)}/look-again`, { method: "POST" }),

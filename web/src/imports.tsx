@@ -79,9 +79,26 @@ function SongPicker({ item, busy, onAdd }: { item: Import & { album: NonNullable
   );
 }
 
+// Imports asking the same thing share one card: same suggestions, or the same problem.
+export function sameQuestion(items: Import[]): Import[][] {
+  const groups = new Map<string, Import[]>();
+  for (const i of items) {
+    const key = i.status === "needs-you"
+      ? `n:${i.suggestions.map((s) => s.albumId).sort().join(",")}:${i.album?.id ?? ""}`
+      : `f:${i.note ?? ""}`;
+    // No guesses at all: "Artist - Album - Song" names from one album still belong together.
+    const parts = i.name.split(/\s+-\s+/);
+    if (i.songs?.length) { groups.set(`solo:${i.id}`, [i]); continue; }
+    const empty = i.status === "needs-you" && !i.suggestions.length && !i.album;
+    const at = empty ? (parts.length >= 3 ? `s:${parts.slice(0, 2).join(" - ").toLowerCase()}` : `solo:${i.id}`) : key;
+    groups.set(at, [...(groups.get(at) ?? []), i]);
+  }
+  return [...groups.values()];
+}
+
 // Several imports with the same question (one-song NZBs from one album, say) share a card, and
 // one answer covers them all.
-export function ImportCard({ items, onChanged }: { items: Import[]; onChanged: () => void }) {
+export function ImportCard({ items, onChanged, onRetried }: { items: Import[]; onChanged: () => void; onRetried?: (id: string) => void }) {
   const item = items[0];
   const many = items.length > 1;
   const [busy, setBusy] = useState(false);
@@ -141,8 +158,13 @@ export function ImportCard({ items, onChanged }: { items: Import[]; onChanged: (
       {item.status === "adopted" && (
         <p className="job-line ok">{item.note}{item.album && <> · <Link to={albumPath(item.album.id)}>Open</Link></>}</p>
       )}
-      {(item.status === "needs-you" || item.status === "failed") && item.note && (
-        <p className={`job-line ${item.status === "failed" ? "warn" : ""}`}>{many ? plural(item.note) : item.note}</p>
+      {item.status === "needs-you" && item.note && <p className="job-line">{many ? plural(item.note) : item.note}</p>}
+      {item.status === "failed" && item.reason && (
+        <div className="import-reason">
+          <p><strong>{item.reason.title}</strong></p>
+          <p>{item.reason.detail}</p>
+          {item.note && <details><summary>Technical details</summary><p>{item.note}</p></details>}
+        </div>
       )}
 
       {item.status === "needs-you" && item.songs?.length && item.album && !otherAlbum ? (
@@ -182,6 +204,12 @@ export function ImportCard({ items, onChanged }: { items: Import[]; onChanged: (
           </div>
         ) : (
           <div className="copy-actions">
+            {item.status === "failed" && (
+              <button type="button" className="ghost small lit" disabled={busy}
+                onClick={() => void act(() => each(async (id) => { onRetried?.((await api.retryImport(id)).id); }, "Trying"), "Trying again")}>
+                {progress ?? (many ? "Try all again" : "Try again")}
+              </button>
+            )}
             <button type="button" className="ghost small quiet" disabled={busy} onClick={() => void act(() => each((id) => api.ignoreImport(id), "Ignoring"), "Ignored")}>{many ? "Ignore all" : "Ignore"}</button>
             <button type="button" className="ghost small quiet" disabled={busy} onClick={() => setConfirmRemove(true)}>Remove from InfiniDysk</button>
           </div>
