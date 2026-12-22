@@ -140,6 +140,11 @@ export interface Scrobbling {
 
 export interface AppRelease { versionCode: number; versionName: string; size: number; at: number }
 
+// Backups of the server's database (Settings, Backups).
+export type BackupKind = "nightly" | "manual" | "before-restore" | "uploaded";
+export interface Backup { name: string; kind: BackupKind; at: number; size: number; stars: number; listens: number }
+export interface Backups { items: Backup[]; next: number; problem: { at: number; text: string } | null; sameDisk: boolean }
+
 export class SignedOut extends Error {}
 
 export type ConnectionKind = "infinidysk" | "prowlarr";
@@ -197,7 +202,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
-// Sends a file as it is (Spotify's history zip or JSON).
+// Sends a file as it is (Spotify's history zip or JSON, or a backup).
 async function sendRaw<T>(path: string, file: File): Promise<T> {
   const response = await fetch(path, {
     method: "POST", credentials: "same-origin", body: file,
@@ -225,7 +230,7 @@ async function sendFile<T>(path: string, file: File): Promise<T> {
 const seg = (id: string) => id.replace(/[^A-Za-z0-9:-]/g, "");
 
 export const api = {
-  setup: () => call<{ needsAccount: boolean; connected: Record<ConnectionKind, boolean> }>("/api/setup"),
+  setup: () => call<{ needsAccount: boolean; connected: Record<ConnectionKind, boolean>; startedAt?: number }>("/api/setup"),
   connections: () => call<Connections>("/api/connections"),
   history: () => call<History>("/api/history"),
   importSpotify: (file: File) => sendRaw<{ id: number }>("/api/history/spotify", file),
@@ -297,6 +302,11 @@ export const api = {
   startLastfm: (apiKey: string, secret: string) =>
     call<{ url: string }>("/api/scrobbling/lastfm/start", { method: "POST", body: JSON.stringify({ apiKey, secret, origin: location.origin }) }),
   disconnect: (service: "lastfm" | "listenbrainz") => call<Scrobbling>(`/api/scrobbling/${service}`, { method: "DELETE" }),
+  backups: () => call<Backups>("/api/backups"),
+  backUp: () => call<Backup>("/api/backups", { method: "POST" }),
+  uploadBackup: (file: File) => sendRaw<Backup>("/api/backups/upload", file),
+  restoreBackup: (name: string) => call<{ stars: number; listens: number }>(`/api/backups/${encodeURIComponent(name)}/restore`, { method: "POST" }),
+  backupUrl: (name: string) => `/api/backups/${encodeURIComponent(name)}`,
   appLatest: () => call<AppRelease>("/api/app/latest"),
   apkUrl: "/api/app/apk",
   appLink: () => call<{ path: string; lastsMs: number }>("/api/app/link", { method: "POST" }),

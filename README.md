@@ -109,6 +109,7 @@ DATA_DIR=/path/to/lodestar/data scripts/publish-apk.sh android-v0.1.0  # a relea
 
 ## Good to know
 
+- **Backed up nightly.** Your stars, history and settings are copied every night and can be restored under Settings, Backups. Keep a copy on another disk too: see [Backups](docs/how-it-works.md#backups).
 - **Streaming only.** Lodestar never downloads and unpacks releases. Releases InfiniDysk can't stream (compressed RAR archives, or ones with missing articles) are skipped, and Lodestar tries the next one.
 - **Your library is your stars.** There are no playlists to manage: what you've starred is what you have.
 - **One account per server** for now.

@@ -658,6 +658,12 @@ body.locked { overflow: hidden; }
 .play-big.small { height: 38px; padding: 0 16px; font-size: 14px; border-radius: 10px; }
 .set-note { margin: 0; padding: 0 0 14px; font-size: 13px; color: var(--muted); line-height: 1.55; }
 .set-note a { color: var(--accent); }
+.backups { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
+.backups > :last-child { border-bottom: 0; }
+.backups .set-row { padding: 12px 0; }
+.backups .set-row-title { font-variant-numeric: tabular-nums; }
+.backups-more { padding: 12px 0; }
+.set-note.backups-note { padding-top: 14px; }
 .switch { flex: none; width: 46px; height: 28px; border-radius: 999px; border: 0; padding: 3px; background: rgb(var(--fg-rgb) / 0.16); transition: background 0.2s; }
 .switch .knob { display: block; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); transition: transform 0.25s var(--ease); }
 .switch.on { background: var(--accent); }

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import qrcode from "qrcode-generator";
 import { api, type AppRelease, type DiscoverSectionId, type Preferences, type QualityChoice, type Scrobbling } from "../api.ts";
 import { applyEq, applyLevel } from "../audiofx.ts";
+import { BackupSettings } from "../backups.tsx";
 import { ConnectionsSettings } from "../connections.tsx";
 import { FlacSettings } from "../flaccheck.tsx";
 import { Segmented, Switch } from "../components.tsx";
@@ -24,6 +25,7 @@ const SECTIONS = [
   { id: "flac-check", label: "FLAC check" },
   { id: "connections", label: "Connections" },
   { id: "scrobbling", label: "Scrobbling" },
+  { id: "backups", label: "Backups" },
   { id: "app", label: "App" },
 ];
 
@@ -103,6 +105,11 @@ export function SettingsPage() {
             </Block>
           )}
           {section === "scrobbling" && <ScrobblingSettings />}
+          {section === "backups" && (
+            <Block id="backups" title="Backups" intro="A copy of your stars, listening history and settings, made every night and checked. Your music isn't in it: that streams from Usenet.">
+              <BackupSettings Row={Row} />
+            </Block>
+          )}
           {section === "app" && <AppSettings />}
         </div>
       </div>

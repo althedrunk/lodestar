@@ -81,3 +81,15 @@ Keys never go back to the browser: it only sees that one is saved and its last f
 | `GET /api/connections` | addresses, folder, category, and which keys are saved |
 | `POST /api/connections/:kind/test` | test `infinidysk` or `prowlarr` details without saving; a blank key means the saved one |
 | `PUT /api/connections/:kind` | test, then save if it works |
+
+## Backups
+
+These need a signed-in session, not the token, because a backup holds your account and keys.
+
+| Route | |
+|---|---|
+| `GET /api/backups` | `{ items: [{ name, kind, at, size, stars, listens }], next, problem, sameDisk }`; `kind` is `nightly`, `manual`, `before-restore` or `uploaded` |
+| `POST /api/backups` | back up now |
+| `GET /api/backups/:name` | download one |
+| `POST /api/backups/upload` | add a downloaded backup to the list (file as the body); it's checked first |
+| `POST /api/backups/:name/restore` | go back to it: Lodestar restarts to finish, and `startedAt` in `GET /api/setup` changes once it has |
