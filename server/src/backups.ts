@@ -227,7 +227,7 @@ export function slots(at: number): { last: number; next: number } {
   return { last: slot.getTime(), next: next.getTime() };
 }
 
-async function nightly() {
+export async function nightly() {
   // Nothing worth keeping until there's an account.
   if (busy || !get("SELECT 1 FROM users")) return;
   if (problem && now() - problem.at < RETRY_MS) return;

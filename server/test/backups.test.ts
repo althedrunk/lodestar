@@ -2,7 +2,7 @@
 // restart does. Run with `npm test`.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -50,6 +50,20 @@ test("one that was damaged, or isn't Lodestar's, is refused and changes nothing"
   await assert.rejects(backups.restore("lodestar-20200101T000000Z-manual.sqlite.gz"), /damaged/);
   assert.equal(existsSync(path.join(data, "restore.sqlite")), false);
   assert.equal((await backups.upload(body(bytes))).stars, 5);
+});
+
+test("the nightly one is made once a night, and a missed night is caught up", async () => {
+  const nights = async () => (await backups.listBackups()).filter((b) => b.kind === "nightly");
+  await backups.nightly();
+  await backups.nightly();
+  const [made, ...others] = await nights();
+  assert.ok(made);
+  assert.equal(others.length, 0);
+  // As if that one was from two nights ago.
+  const old = new Date(made.at - 48 * 3600_000).toISOString().slice(0, 19).replace(/[-:]/g, "");
+  renameSync(path.join(data, "backups", made.name), path.join(data, "backups", `lodestar-${old}Z-nightly.sqlite.gz`));
+  await backups.nightly();
+  assert.equal((await nights()).length, 2);
 });
 
 test("restoring brings back what was lost, keeps today's sign-ins, and can be undone", async () => {
