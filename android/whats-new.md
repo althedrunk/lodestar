@@ -6,6 +6,10 @@ These words appear in the app's update card, once after updating, and on the Git
 so write them for the person using the app. A version tag won't build without its section.
 -->
 
+## 0.7.0
+
+- Guests can add songs to the TV. Open Up next on the TV and choose Let guests add songs: friends scan the code and pick what plays next from their own phones, with no account. The code stays in the corner of Full screen until you turn it off. Your Lodestar server needs updating too.
+
 ## 0.6.0
 
 - Lodestar now has an app for Android TV. Sign in by scanning a code with your phone, then browse, search, star songs, see your stats and put on a full screen visualiser.

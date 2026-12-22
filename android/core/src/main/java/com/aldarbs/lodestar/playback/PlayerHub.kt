@@ -13,6 +13,9 @@
 // That takes a second player for the song that's ending (the tail): it picks up the end of the
 // song while the main player moves on to the next, and the two are faded across. Songs that
 // follow each other on an album aren't crossfaded, so albums that flow straight on still do.
+// Guests (on the TV): songs people add from their phones go straight after the song that's
+// playing, behind any other guests' songs, and keep that place through shuffle and through you
+// starting something else.
 package com.aldarbs.lodestar.playback
 
 import android.content.ComponentName
@@ -71,6 +74,8 @@ data class PlayerUi(
     val shuffle: Boolean = false,
     val repeat: Int = Player.REPEAT_MODE_OFF,
     val upNext: List<Track> = emptyList(),
+    // Who added a song, by its id, for the ones guests added.
+    val guests: Map<String, String> = emptyMap(),
 ) {
     val visible get() = current != null
 }
@@ -126,6 +131,11 @@ class PlayerHub(
     private var original: List<Track> = emptyList()
     private var shuffled = false
     private val byId = mutableMapOf<String, Track>()
+    // Songs guests added that haven't played yet, and who added each song still in the queue.
+    private var waiting: Set<String> = emptySet()
+    private var addedBy: Map<String, String> = emptyMap()
+    // The album of the last song that played which wasn't a guest's.
+    private var ownAlbum: String? = null
     private var previewTrack: Track? = null
     // Where your song was when a preview took over (null: nothing was queued).
     private var held: Held? = null
@@ -144,6 +154,8 @@ class PlayerHub(
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 applyLevel()
                 if (previewTrack != null) return
+                waiting = guestSongs().map { it.id }.toSet()
+                currentSong()?.let { if (it.id !in addedBy) ownAlbum = it.albumId }
                 startedAt = System.currentTimeMillis() / 1000
                 reported = false
                 announced = false
@@ -247,10 +259,14 @@ class PlayerHub(
     }
 
     // Stopping at the end of the song, or of the album when the next song is from another one.
+    // Songs guests slip in between don't count as the album ending.
     private fun stopAtEndIfDue() {
         exo.pauseAtEndOfMediaItems = when (_sleep.value) {
             Sleep.EndOfSong -> true
-            Sleep.EndOfAlbum -> currentSong()?.let { now -> nextSong()?.albumId != now.albumId || now.albumId.isEmpty() } ?: true
+            Sleep.EndOfAlbum -> {
+                val album = (if (currentSong()?.id in addedBy) ownAlbum else null) ?: currentSong()?.albumId
+                album.isNullOrEmpty() || nextSong { it.id !in addedBy }?.albumId != album
+            }
             else -> false
         }
     }
@@ -308,11 +324,17 @@ class PlayerHub(
         a != null && b != null && a.albumId.isNotEmpty() && a.albumId == b.albumId &&
             ((b.disc == a.disc && b.number == a.number + 1) || (b.disc == a.disc + 1 && b.number == 1))
 
-    private fun nextSong(): Track? {
+    // The next song, or the next one that will do.
+    private fun nextSong(want: (Track) -> Boolean = { true }): Track? {
         val timeline = exo.currentTimeline
         if (timeline.isEmpty) return null
-        val index = timeline.getNextWindowIndex(exo.currentMediaItemIndex, exo.repeatMode, exo.shuffleModeEnabled)
-        return if (index == C.INDEX_UNSET) null else byId[exo.getMediaItemAt(index).mediaId]
+        var index = exo.currentMediaItemIndex
+        repeat(exo.mediaItemCount) {
+            index = timeline.getNextWindowIndex(index, exo.repeatMode, exo.shuffleModeEnabled)
+            if (index == C.INDEX_UNSET) return null
+            byId[exo.getMediaItemAt(index).mediaId]?.takeIf(want)?.let { return it }
+        }
+        return null
     }
 
     // While playing, watches for the end of the song to start the fade in time.
@@ -426,6 +448,8 @@ class PlayerHub(
     fun queueFor(tracks: List<Track>, start: Int, shuffle: Boolean? = null): Pair<List<MediaItem>, Int> {
         previewTrack = null
         held = null
+        waiting = emptySet()
+        addedBy = emptyMap()
         original = tracks
         byId.clear()
         tracks.forEach { byId[it.id] = it }
@@ -464,11 +488,11 @@ class PlayerHub(
         }
         connect()
         endFade()
+        val guests = guestSongs()
         previewTrack = null
         held = null
-        original = playable
         byId.clear()
-        playable.forEach { byId[it.id] = it }
+        (playable + guests).forEach { byId[it.id] = it }
         shuffled = shuffle ?: shuffled
         val first = when {
             startId != null -> playable.indexOfFirst { it.id == startId }.coerceAtLeast(0)
@@ -476,10 +500,23 @@ class PlayerHub(
             else -> 0
         }
         val (order, start) = ordered(playable, first)
-        queue = order
+        // Songs guests are still waiting for come along, right after the one you picked.
+        val opener = order[start]
+        val kept = guests.filter { it.id != opener.id }
+        val ids = kept.map { it.id }.toSet()
+        fun withKept(songs: List<Track>): List<Track> {
+            if (kept.isEmpty()) return songs
+            val rest = songs.filter { it.id !in ids }
+            val at = rest.indexOfFirst { it.id == opener.id } + 1
+            return rest.take(at) + kept + rest.drop(at)
+        }
+        waiting = ids
+        addedBy = addedBy.filterKeys { it in ids }
+        original = withKept(playable)
+        queue = withKept(order)
         exo.shuffleModeEnabled = false
         exo.playlistMetadata = MediaMetadata.EMPTY
-        exo.setMediaItems(songItems(order), start, 0)
+        exo.setMediaItems(songItems(queue), queue.indexOfFirst { it.id == opener.id }, 0)
         exo.prepare()
         exo.play()
     }
@@ -571,7 +608,77 @@ class PlayerHub(
         exo.removeMediaItem(index)
         if (queue.size == exo.mediaItemCount + 1) queue = queue.filterIndexed { i, _ -> i != index }
         original.indexOfFirst { it.id == trackId }.takeIf { it >= 0 }?.let { at -> original = original.filterIndexed { i, _ -> i != at } }
+        waiting = waiting - trackId
+        addedBy = addedBy - trackId
+        stopAtEndIfDue()
         publish()
+    }
+
+    // ---- Guests
+
+    // Where your song is in the queue: the one playing, or the one a preview is holding up.
+    private fun place(): Int = if (previewTrack != null) held?.index ?: -1 else exo.currentMediaItemIndex
+
+    // The songs guests are still waiting for, in the order they'll play.
+    private fun guestSongs(): List<Track> =
+        if (waiting.isEmpty() || queue.isEmpty()) emptyList() else queue.drop(place() + 1).filter { it.id in waiting }
+
+    // A guest added a song: it plays after this one and any other guests' songs. If it was coming
+    // up later anyway, it moves forward. With nothing left to play it starts straight away, when
+    // start says so; it never un-pauses you.
+    fun addForGuest(track: Track, by: String, start: Boolean) {
+        if (!track.ready) return
+        val preview = previewTrack != null
+        // Keep the list in step with the player, should something else have changed it.
+        if (!preview && queue.size != exo.mediaItemCount) queue = (0 until exo.mediaItemCount).mapNotNull { byId[exo.getMediaItemAt(it).mediaId] }
+        waiting = guestSongs().map { it.id }.toSet()
+        if (track.id in waiting || queue.getOrNull(place())?.id == track.id) return
+        byId[track.id] = track
+        addedBy = addedBy + (track.id to by)
+        if (queue.isEmpty()) {
+            queue = listOf(track)
+            original = queue
+            // A preview with nothing behind it: the song is there when the preview ends.
+            if (preview) { held = Held(0, 0, Player.REPEAT_MODE_OFF); return publish() }
+            connect()
+            exo.shuffleModeEnabled = false
+            exo.setMediaItems(songItems(queue))
+            exo.prepare()
+            exo.playWhenReady = start
+            return publish()
+        }
+        val old = queue.indexOfFirst { it.id == track.id }
+        if (old >= 0) {
+            queue = queue.filterIndexed { i, _ -> i != old }
+            if (!preview) exo.removeMediaItem(old) else held?.let { if (old < it.index) held = it.copy(index = it.index - 1) }
+        }
+        original = original.filter { it.id != track.id }
+        val at = (queue.indexOfLast { it.id in waiting }.takeIf { waiting.isNotEmpty() } ?: place()) + 1
+        val before = queue[at - 1]
+        queue = queue.take(at) + track + queue.drop(at)
+        val from = original.indexOfFirst { it.id == before.id }.let { if (it < 0) original.size else it + 1 }
+        original = original.take(from) + track + original.drop(from)
+        waiting = waiting + track.id
+        if (!preview) {
+            val over = exo.playbackState == Player.STATE_ENDED
+            exo.addMediaItem(at, songItems(listOf(track)).first())
+            if (over && start) {
+                exo.seekTo(at, 0)
+                exo.play()
+            }
+            stopAtEndIfDue()
+        }
+        publish()
+    }
+
+    // A guest changed their mind about a song they added.
+    fun removeForGuest(trackId: String) {
+        if (guestSongs().none { it.id == trackId }) return
+        if (previewTrack == null) return remove(trackId)
+        queue = queue.filter { it.id != trackId }
+        original = original.filter { it.id != trackId }
+        waiting = waiting - trackId
+        addedBy = addedBy - trackId
     }
 
     fun toggleShuffle() = setShuffle(!shuffled)
@@ -586,8 +693,8 @@ class PlayerHub(
         val cur = exo.currentMediaItemIndex
         val current = queue.getOrNull(cur)
         if (count > 1 && queue.size == count && current != null && current.id == exo.currentMediaItem?.mediaId) {
-            val before: List<Track>
-            val after: List<Track>
+            var before: List<Track>
+            var after: List<Track>
             if (on) {
                 before = emptyList()
                 after = queue.filterIndexed { i, _ -> i != cur }.shuffled()
@@ -598,6 +705,13 @@ class PlayerHub(
                 val at = order.indexOfFirst { it.id == current.id }
                 before = order.subList(0, at)
                 after = order.subList(at + 1, order.size)
+            }
+            // Guests' songs stay next either way.
+            val guests = guestSongs()
+            if (guests.isNotEmpty()) {
+                val ids = guests.map { it.id }.toSet()
+                before = before.filter { it.id !in ids }
+                after = guests + after.filter { it.id !in ids }
             }
             if (cur + 1 < count) exo.removeMediaItems(cur + 1, count)
             if (cur > 0) exo.removeMediaItems(0, cur)
@@ -624,6 +738,8 @@ class PlayerHub(
         held = null
         queue = emptyList()
         original = emptyList()
+        waiting = emptySet()
+        addedBy = emptyMap()
         exo.stop()
         exo.clearMediaItems()
         publish()
@@ -684,6 +800,7 @@ class PlayerHub(
             shuffle = shuffled,
             repeat = if (previewTrack != null) held?.repeat ?: Player.REPEAT_MODE_OFF else exo.repeatMode,
             upNext = upNext(),
+            guests = addedBy,
         )
     }
 }

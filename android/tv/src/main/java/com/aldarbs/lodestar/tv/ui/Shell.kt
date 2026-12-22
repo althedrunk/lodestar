@@ -2,8 +2,8 @@
 
 // The signed-in app: a rail down the left (Home, Search, Discover, Your stars, Stats, and
 // Settings at the foot) and the page beside it. Album and artist pages open on top of the
-// page you came from; Back closes them, then returns to Home. The player and Full screen
-// open over everything.
+// page you came from; Back closes them, then returns to Home. The player, Full screen and the
+// guests' code open over everything.
 package com.aldarbs.lodestar.tv.ui
 
 import androidx.activity.ComponentActivity
@@ -139,13 +139,14 @@ sealed interface Route {
     data class Artist(val id: String) : Route
     data object Player : Route
     data object FullScreen : Route
+    data object Guests : Route
     data class Recap(val stats: com.aldarbs.lodestar.data.Stats) : Route
 }
 
 // How pages open other pages.
 class Go(
     val album: (String) -> Unit, val artist: (String) -> Unit, val player: () -> Unit, val fullScreen: () -> Unit,
-    val recap: (com.aldarbs.lodestar.data.Stats) -> Unit,
+    val recap: (com.aldarbs.lodestar.data.Stats) -> Unit, val guests: () -> Unit,
 )
 
 // One page or layer in the back stack; `n` tells apart two visits to the same album.
@@ -164,10 +165,11 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
             player = { if (stack.lastOrNull()?.route != Route.Player) push(Route.Player) },
             fullScreen = { push(Route.FullScreen) },
             recap = { push(Route.Recap(it)) },
+            guests = { push(Route.Guests) },
         )
     }
     // Something started from your phone (Play on): show the player.
-    LaunchedEffect(Unit) { graph.remote.played.collect { go.player() } }
+    LaunchedEffect(Unit) { graph.remote.played.collect { if (graph.player.ui.value.visible) go.player() } }
     // An album picked from the TV's home screen: show it playing.
     LaunchedEffect(Unit) { graph.showPlayer.collect { if (it) { go.player(); graph.showPlayer.value = false } } }
     // Each page keeps its scroll and what was focused while another opens over it, so Back lands
@@ -184,7 +186,7 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
     }
     // The player and Full screen open in layers of their own over the page you came from, so
     // that page keeps its place and its focus: Back lands you on the song or album you picked.
-    val layers = stack.takeLastWhile { it.route == Route.Player || it.route == Route.FullScreen || it.route is Route.Recap }
+    val layers = stack.takeLastWhile { it.route == Route.Player || it.route == Route.FullScreen || it.route == Route.Guests || it.route is Route.Recap }
     val top = stack.getOrNull(stack.size - layers.size - 1)
     val pageKey = top?.let { "e${it.n}" } ?: "tab:${tab.name}"
     val memory = memories.getOrPut(pageKey) { FocusMemory() }
@@ -207,7 +209,7 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
                             Tab.Discover -> DiscoverScreen(graph, go)
                             Tab.Stars -> StarsScreen(graph, go)
                             Tab.Stats -> StatsScreen(graph, go)
-                            Tab.Settings -> SettingsScreen(graph, activity)
+                            Tab.Settings -> SettingsScreen(graph, go, activity)
                         }
                     }
                 }
@@ -227,6 +229,7 @@ private fun Signed(graph: TvGraph, activity: ComponentActivity) {
             CoverTint(graph, ui.current?.cover) {
                 when (route) {
                     Route.FullScreen -> FullScreen(graph) { close() }
+                    Route.Guests -> GuestScreen(graph, go)
                     else -> PlayerScreen(graph, go)
                 }
             }

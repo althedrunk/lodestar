@@ -116,7 +116,8 @@ fun PlayerScreen(graph: TvGraph, go: Go) {
             return@BoxWithConstraints
         }
         val isStarred = track.id in starred || (track.starred && !ui.preview)
-        val label = if (ui.preview) "PREVIEW · 30 SECONDS" else "NOW PLAYING"
+        val guest = ui.guests[track.id]?.takeIf { !ui.preview }
+        val label = if (ui.preview) "PREVIEW · 30 SECONDS" else if (guest != null) "ADDED BY ${guest.uppercase()}" else "NOW PLAYING"
         val meta = listOfNotNull(track.artist, track.album).joinToString(" · ")
         // The controls sit low and stay put; a soft shade keeps them clear of the visualiser.
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(260.dp).background(Brush.verticalGradient(listOf(Color.Transparent, c.bg.copy(alpha = 0.78f)))))
@@ -187,7 +188,7 @@ fun PlayerScreen(graph: TvGraph, go: Go) {
             }
         }
         if (queueOpen) {
-            QueuePanel(graph, ui, Modifier.align(Alignment.CenterEnd)) {
+            QueuePanel(graph, go, ui, Modifier.align(Alignment.CenterEnd)) {
                 queueOpen = false
                 runCatching { queueButton.requestFocus() }
             }
@@ -255,7 +256,7 @@ private fun SleepPanel(graph: TvGraph, sleep: Sleep?, modifier: Modifier, close:
 // What's coming up, in a panel over the right of the player. OK plays a song now; hold OK takes it
 // out of the queue. Back closes the panel.
 @Composable
-private fun QueuePanel(graph: TvGraph, ui: PlayerUi, modifier: Modifier, close: () -> Unit) {
+private fun QueuePanel(graph: TvGraph, go: Go, ui: PlayerUi, modifier: Modifier, close: () -> Unit) {
     val c = Ls.colors
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
@@ -272,6 +273,8 @@ private fun QueuePanel(graph: TvGraph, ui: PlayerUi, modifier: Modifier, close: 
     ) {
         Text("Up next", style = Headline.copy(fontSize = 28.sp), color = c.ink)
         Quiet(if (ui.upNext.isEmpty()) "Nothing after this song." else "OK plays it now. Hold OK to take it out.")
+        val guests by graph.remote.guests.collectAsStateWithLifecycle()
+        PillButton(if (guests != null) "Show the guests' code" else "Let guests add songs") { go.guests() }
         if (ui.upNext.isEmpty()) {
             PillButton("Close", Modifier.focusRequester(first)) { close() }
             return@Column
@@ -279,7 +282,7 @@ private fun QueuePanel(graph: TvGraph, ui: PlayerUi, modifier: Modifier, close: 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
             itemsIndexed(ui.upNext, key = { i, t -> "$i:${t.id}" }) { i, t ->
                 SongRow(
-                    number = "", title = t.title, sub = t.artist, length = minutes(t.durationS), starred = false,
+                    number = "", title = t.title, sub = listOfNotNull(t.artist, ui.guests[t.id]?.let { "added by $it" }).joinToString(" · "), length = minutes(t.durationS), starred = false,
                     cover = t.cover, showCover = true, modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
                     onLongClick = { graph.player.remove(t.id); graph.say("Took ${t.title} out of the queue") },
                 ) { graph.player.jumpTo(t.id) }
@@ -449,6 +452,9 @@ fun FullScreen(graph: TvGraph, close: () -> Unit) {
             "halo" -> Halo(spectrum, track?.cover, Modifier.align(Alignment.Center))
             else -> Aurora(spectrum, Modifier.fillMaxSize(), loud = true)
         }
+
+        // With guests on, their code sits in the other corner the whole time.
+        GuestCorner(graph, Modifier.align(Alignment.BottomEnd).padding(48.dp))
 
         // The song, in the corner. Always shown with the Halo, which is built around the cover.
         AnimatedVisibility(

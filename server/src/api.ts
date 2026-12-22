@@ -1,5 +1,5 @@
 // The HTTP API for the website and the Android app, and the website itself. Every API route
-// except /api/health and sign-in needs a session cookie or the token.
+// except /api/health, sign-in and the guest link (guests.ts) needs a session cookie or the token.
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
@@ -7,7 +7,7 @@ import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
 import {
   actingUser, changePassword, checkNewAccount, checkSignIn, clientAddress, createFirstAccount, endOtherSessions, endSession,
-  endDevice, listDevices, noteFailure, publicUser, SESSION_COOKIE, SESSION_MAX_AGE_DAYS, sessionUser, signedIn, signInLocked,
+  endDevice, listDevices, noteFailure, publicUser, SESSION_COOKIE, SESSION_MAX_AGE_DAYS, sessionDevice, sessionUser, signedIn, signInLocked,
   startDeviceSession, startSession, userCount,
 } from "./auth.ts";
 import { BackupError, backUpNow, backupsView, download, restore, upload } from "./backups.ts";
@@ -24,6 +24,8 @@ import { HistoryError, historyTotals, importLastfm, importListenBrainz, importSp
 import { stats } from "./stats.ts";
 import { lyricsFor } from "./lyrics.ts";
 import * as remote from "./remote.ts";
+import { closeLink, guests, linkFor, openLink } from "./guests.ts";
+import { artwork } from "./art.ts";
 import { radio } from "./radio.ts";
 import { spotlights } from "./spotlight.ts";
 import { notePlaying, playGain, typicalGain } from "./level.ts";
@@ -155,6 +157,9 @@ app.post("/api/session", async (c) => {
 
 // The phone app by QR code: the link Settings makes is the permission, so no sign-in here.
 app.get("/api/app/get/:token", (c) => linkWorks(c.req.param("token")) ? sendApk(c) : expiredPage(c));
+
+// Guests adding songs to the TV's queue: the code on the TV is the permission (see guests.ts).
+app.route("/api/guest", guests);
 
 app.use("/api/*", async (c, next) => {
   if (!signedIn(c)) return c.json({ error: "Unauthorised" }, 401);
@@ -518,23 +523,10 @@ app.get("/api/library", (c) => {
   return c.json({ tracks, importsNeedingYou: importsNeedingYou() });
 });
 
-// Artwork comes through here so the browser only ever talks to Lodestar. Covers were
-// sometimes missing when a browser or extension blocked Deezer's image server directly.
-// Only Deezer cover and artist images, by their hash, so this can't fetch anything else.
-app.get("/api/art/:kind{cover|artist}/:hash{[0-9a-f]{32}}/:size{56|120|250|500|1000}", async (c) => {
+// Artwork, passed through from Deezer (see art.ts).
+app.get("/api/art/:kind{cover|artist}/:hash{[0-9a-f]{32}}/:size{56|120|250|500|1000}", (c) => {
   const { kind, hash, size } = c.req.param();
-  const url = `https://cdn-images.dzcdn.net/images/${kind}/${hash}/${size}x${size}-000000-80-0-0.jpg`;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-      if (!response.ok) { if (response.status === 404) break; continue; }
-      return new Response(response.body, { headers: {
-        "Content-Type": response.headers.get("content-type") ?? "image/jpeg",
-        "Cache-Control": "private, max-age=2592000, immutable",
-      } });
-    } catch { /* try once more */ }
-  }
-  return c.body(null, 404);
+  return artwork(kind, hash, size);
 });
 
 // Settings that belong to the server rather than one browser.
@@ -581,7 +573,7 @@ app.get("/api/radio", async (c) => {
 });
 
 // Play on: TVs listen here for commands from your phone (see remote.ts).
-app.get("/api/remote/listen", (c) => remote.listen(c));
+app.get("/api/remote/listen", (c) => remote.listen(c, linkFor));
 app.get("/api/remote/watch", (c) => remote.watch(c));
 app.post("/api/remote/state", async (c) => {
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({}));
@@ -597,6 +589,19 @@ app.post("/api/remote/players/:id", async (c) => {
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({}));
   const problem = await remote.command(user.id, c.req.param("id"), body);
   return problem ? c.json({ error: problem }, 404) : c.json({ ok: true });
+});
+
+// The TV's guest link: on (or as it was, if it's on already) and off. Only a TV that's listening
+// can have one, and only its own.
+app.post("/api/remote/guests", (c) => {
+  const device = sessionDevice(c);
+  if (!device || !remote.playerById(device.id)) return c.json({ error: "This TV isn't connected to Lodestar just now. Try again in a moment." }, 409);
+  return c.json(openLink(device.id));
+});
+app.delete("/api/remote/guests", (c) => {
+  const device = sessionDevice(c);
+  if (device) closeLink(device.id);
+  return c.json({ ok: true });
 });
 
 // Lyrics for a song, time-synced where LRCLIB has them. A song that isn't in the library yet (a

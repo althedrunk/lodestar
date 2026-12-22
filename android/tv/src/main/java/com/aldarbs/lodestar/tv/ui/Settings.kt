@@ -66,7 +66,7 @@ private val QUALITIES = listOf(
 )
 
 @Composable
-fun SettingsScreen(graph: TvGraph, activity: ComponentActivity) {
+fun SettingsScreen(graph: TvGraph, go: Go, activity: ComponentActivity) {
     val c = Ls.colors
     val first = remember { FocusRequester() }
     FocusFirst(first, Unit)
@@ -75,6 +75,7 @@ fun SettingsScreen(graph: TvGraph, activity: ComponentActivity) {
         item { LookSection(graph, first) }
         item { BrowsingSection(graph) }
         item { SoundSection(graph) }
+        item { GuestsSection(graph, go) }
         item { QualitySection(graph) }
         item { UpdatesSection(graph, activity) }
         item { DevicesSection(graph) }
@@ -195,6 +196,18 @@ private fun SoundSection(graph: TvGraph) {
             if (fade == 0) "Songs run straight into each other, with no gap." else "Each song fades into the next over $fade seconds. Songs that follow on from each other on an album still run straight on.",
             style = Body.copy(fontSize = 15.sp), color = Ls.colors.muted,
         )
+    }
+}
+
+@Composable
+private fun GuestsSection(graph: TvGraph, go: Go) {
+    val link by graph.remote.guests.collectAsStateWithLifecycle()
+    Section("Guests", "Friends scan a code on this TV and add songs from your stars to what's playing. They don't need an account.") {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PillButton(if (link != null) "Show the code" else "Let guests add songs", filled = link == null) { go.guests() }
+            if (link != null) PillButton("Turn off") { graph.closeGuests() }
+        }
+        link?.let { Text("On until ${endsAt(it)}.", style = Body.copy(fontSize = 15.sp), color = Ls.colors.muted) }
     }
 }
 
