@@ -128,6 +128,13 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: node --disable-warning=ExperimentalWarning android/tools/shots/guests.mjs
 
+      - name: Temporary, print small copies
+        if: always()
+        run: |
+          sudo apt-get install -y -qq imagemagick >/dev/null
+          cd android/out/shots
+          for f in 0*.png; do convert "$f" -resize 1280x -quality 78 s.jpg; echo "IMG ${f%.png} $(base64 -w0 s.jpg)"; done
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
