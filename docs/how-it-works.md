@@ -42,4 +42,4 @@ NZBs dropped on the Import page, or added to the `lodestar` category in InfiniDy
 
 ## Design
 
-Dark by default (midnight blue-black `#0B0D14` with a polar blue accent `#8CC8FF`), with a Day theme and six accent colours. Headings are set in Sora and everything else in Geist, both self-hosted under the SIL Open Font License. The mark is a four-point star with a blue centre.
+Dark by default (midnight blue-black `#0B0D14` with a polar blue accent `#8CC8FF`), with a Day theme and six accent colours. Headings are set in Sora and everything else in Geist, both self-hosted under the SIL Open Font License. The mark is a four-point star with a blue centre. Settings, Appearance has a text size and a compact layout for the website: the build multiplies every font size in `styles.css` by `--text-scale`, so new styles follow it without any extra work.
