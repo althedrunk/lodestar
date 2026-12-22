@@ -91,6 +91,17 @@ fun RemotePlayer(graph: Graph, go: Go, close: () -> Unit) {
                         Text("Playing on ${tv.name}", style = Type.small, color = c.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                     }
                     IconButton(Icons.Tv, "Choose where to play", { graph.playOn.picking.value = true }, tint = c.soft)
+                    val synced by graph.playOn.syncedAt.collectAsStateWithLifecycle()
+                    val sleep = state.sleep.let { sl ->
+                        when (sl?.mode) {
+                            "minutes" -> SleepSetting(((sl.endsInMs ?: 0) / 60_000L).coerceAtLeast(1).toString(), synced + (sl.endsInMs ?: 0))
+                            "song", "album" -> SleepSetting(sl.mode)
+                            else -> SleepSetting(null)
+                        }
+                    }
+                    var sleepOpen by remember { mutableStateOf(false) }
+                    IconButton(Icons.Moon, sleepLabel(sleep) ?: "Sleep timer", { sleepOpen = true }, tint = if (sleep.choice != null) c.accent else c.soft)
+                    if (sleepOpen) SleepSheet(sleep, tv.name, { graph.playOn.setSleep(it) }) { sleepOpen = false }
                     IconButton(Icons.Lyrics, if (lyricsOn) "Hide lyrics" else "Show lyrics", { graph.store.setLyrics(!lyricsOn) }, tint = if (lyricsOn) c.accent else c.soft)
                 }
                 Spacer(Modifier.height(20.dp))

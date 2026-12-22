@@ -21,8 +21,15 @@ class TvActivity : ComponentActivity() {
         graph.backInView()
     }
 
+    // An album picked from Lodestar's row on the TV's home screen.
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        TvHomeRow.albumFrom(intent)?.let(graph::playAlbum)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) TvHomeRow.albumFrom(intent)?.let(graph::playAlbum)
         setContent {
             // Always the night look on the TV, in your accent.
             val look by graph.store.look.collectAsStateWithLifecycle()
